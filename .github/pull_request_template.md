@@ -21,7 +21,13 @@ Commands and results. When a number is quoted, give the config, meshes and seeds
 
 - Frozen signatures touched (`PLAN.md` section 3): none, or which ones and that every call site is updated here
 
+## Definition Of Done
+
+- [ ] `python -m pytest -q` passes, and the new code has a test with a known answer
+- [ ] Draft paragraphs for this work are in `report/` (or: not applicable, why)
+- [ ] AI assistance is recorded in `docs/ai-usage.md` (or: not used)
+- [ ] No results, caches or virtual environments are committed
+
 ## Remaining
 
 - Not done / not measured:
-- AI assistance recorded in `docs/ai-usage.md`: yes / not used

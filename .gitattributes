@@ -1,0 +1,15 @@
+# Members work on macOS, Linux and Windows; keep text files LF so diffs and CI agree.
+* text=auto
+*.py    text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.md    text eol=lf
+*.tex   text eol=lf
+
+*.pdf   binary
+*.png   binary
+*.npy   binary
+*.npz   binary
+*.obj   binary
+*.stl   binary
+*.ply   binary
