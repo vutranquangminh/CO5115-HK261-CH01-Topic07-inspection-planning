@@ -8,3 +8,4 @@ Add a row in the same pull request as the work it describes.
 
 | Date | Member | Tool | Scope | What the member checked |
 |---|---|---|---|---|
+| 27/11/2026 | `vutranquangminh` (TV4) | Claude Code (Claude Fable 5.2) | First version of `routing/` and `experiments/` and their unit tests, written from the frozen signatures in `PLAN.md`; drafting of the repository documents from the assignment and the team plan | Unit tests, scaling benchmark and smoke run executed by the tool; review by the member pending |
