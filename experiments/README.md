@@ -12,7 +12,27 @@ The runner calls the frozen signatures of `PLAN.md` and imports `geometry`, `set
 `--stages module:ATTR` names another stage table. `tests/stub_stages.py` is such a table: stand-ins that only exist
 to exercise the runner. A run on them is not a result.
 
-Output, in the `out` folder of the config:
+## Config
+
+A YAML file; `configs/runner_smoke.yaml` is a complete example.
+
+| Key | Meaning |
+|---|---|
+| `out` | Folder for the output tables (default `results/run`) |
+| `seeds` | A number n (seeds 0 .. n-1) or a list of seeds; the seed is passed to `generate_candidates` |
+| `tau` | Coverage target passed to `set_cover` |
+| `alpha` | Significance level after Holm correction (default 0.05) |
+| `measure_memory` | `true` to record peak memory with tracemalloc (default `false`) |
+| `candidates` | `n` and `mode`, passed to `generate_candidates` |
+| `camera` | Passed unchanged to `visibility_matrix` as `cam` |
+| `voxels` | `res` and `inflate`, passed to `build_voxels` |
+| `distance` | Optional keywords for `distance_matrix`, for example `method` and `smooth` |
+| `meshes` | List of `name`, `path`, `target_faces`; `path` and `target_faces` go to `load_mesh` |
+| `pipelines` | List of `name`, `setcover` (method of `set_cover`), `tsp` (method of `solve_tour`) |
+
+## Output
+
+In the `out` folder of the config:
 
 | File | Content |
 |---|---|
