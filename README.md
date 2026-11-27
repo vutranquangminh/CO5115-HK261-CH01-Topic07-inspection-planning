@@ -11,6 +11,7 @@ NP-hard: choose few viewpoints that see the surface (set cover), then join them 
 - Assignment, deliverables and grading: [REQUIREMENTS.md](./REQUIREMENTS.md)
 - Roles, frozen interfaces, timeline and team rules: [PLAN.md](./PLAN.md)
 - How to work in this repository: [AGENTS.md](./AGENTS.md)
+- Every other document: [docs/00-index.md](./docs/00-index.md)
 
 ## Modules
 
@@ -31,4 +32,4 @@ python -m venv .venv
 .venv/bin/python -m pytest -q
 ```
 
-Python 3.10 or newer.
+Python 3.10 or newer. More in [docs/02-getting-started.md](./docs/02-getting-started.md).

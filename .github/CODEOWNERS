@@ -1,0 +1,6 @@
+# Reviewers requested automatically on every PR; the last matching pattern wins.
+# The review ring of PLAN.md goes here once every member's GitHub account is known:
+# each module is owned by its author and by the member who consumes its output.
+*               @vutranquangminh
+/routing/       @vutranquangminh
+/experiments/   @vutranquangminh
