@@ -6,6 +6,7 @@ Runs pipelines over meshes and seeds, and turns the runs into tables, tests and 
 python -m experiments --config configs/<name>.yaml           # the real modules
 python -m experiments --config configs/runner_smoke.yaml --stages tests.stub_stages:STAGES
 python -m experiments.scaling --out results/scaling          # log-log benchmark of the grid searches
+python -m experiments.routing_study --out results/routing_study   # scaling in k, 30-seed ablation, resolution, profile
 ```
 
 The runner calls the frozen signatures of `PLAN.md` and imports `geometry`, `setcover`, `routing` and `tsp`, unless
