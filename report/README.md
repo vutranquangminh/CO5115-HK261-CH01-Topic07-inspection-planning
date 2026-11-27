@@ -4,6 +4,9 @@ Sources of the report, the video material and the appendix. The report is writte
 finishes a part writes its draft here in the same week (`PLAN.md` section 1), and a pull request is only "done" when
 its draft paragraphs are in this folder.
 
+Drafts are written in a shared [Google Doc](https://docs.google.com/document/d/1xNC5m16k3KUtprLg7my9t1O7X8L_QAO_AR5QtOYWm50/edit) with one tab per member and a first tab for the team tables
+(assignment of work, contribution percentages, AI declaration). TV1 assembles the tabs into the LaTeX report.
+
 ## Sections And Owners
 
 The section order is the one the assignment asks for (`REQUIREMENTS.md` section 7). Owners follow `PLAN.md`

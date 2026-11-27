@@ -12,6 +12,20 @@ NP-hard: choose few viewpoints that see the surface (set cover), then join them 
 - Roles, frozen interfaces, timeline and team rules: [PLAN.md](./PLAN.md)
 - How to work in this repository: [AGENTS.md](./AGENTS.md)
 - Every other document: [docs/00-index.md](./docs/00-index.md)
+- Report draft, one tab per member: [Google Doc](https://docs.google.com/document/d/1xNC5m16k3KUtprLg7my9t1O7X8L_QAO_AR5QtOYWm50/edit)
+
+## Team
+
+| Role | Member | GitHub | Modules | Report and video |
+|---|---|---|---|---|
+| TV1, team lead | Nguyễn Hoàng Việt | `NHViet03` | `geometry/` | Problem model, visibility, ray casting; assembles the report |
+| TV2 | Phạm Thành Đạt | `datpham-devops` | `setcover/` | Set cover: hardness, H(n) proof, gap against ILP / LP |
+| TV3 | Thiều Huy Hoàng | `hoangthieu-bk` | `tsp/`, `bircher/` | TSP: bounds 2 and 1.5, 2-opt, gap, Bircher 2016 |
+| TV4 | Vũ Trần Quang Minh | `vutranquangminh` | `routing/`, `experiments/` | Collision-free distances, scaling, statistical tests |
+| TV5 | Tiến Trần (Alan) | `TrNgTien` | `extensions/`, `viz/` | Two-phase theory, joint methods, animation |
+
+Pull requests are reviewed in a ring: TV2 reviews TV1, TV3 reviews TV2, TV4 reviews TV3, TV5 reviews TV4, TV1 reviews
+TV5.
 
 ## Modules
 
