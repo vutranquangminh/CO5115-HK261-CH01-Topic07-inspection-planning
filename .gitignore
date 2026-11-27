@@ -1,0 +1,19 @@
+.DS_Store
+.idea/
+__pycache__/
+.pytest_cache/
+.venv/
+
+# Generated: experiment output and the shared cache of Vis / D matrices
+results/
+data/cache/
+
+# Agent — only .agents/ is the global AI setup; all other AI tool folders are local-only
+.agent/
+.ai/
+.claude/
+.codex/
+.cursor/
+.gemini/
+.opencode/
+.serena/

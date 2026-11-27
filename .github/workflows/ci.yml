@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install the requirements
+        run: python -m pip install -r requirements.txt
+      # Every module's unit tests run together, so one module cannot break another.
+      # Exit code 5 means no tests were collected, which is the case until the first module lands.
+      - name: Run the unit tests
+        run: python -m pytest -q || [ $? -eq 5 ]
