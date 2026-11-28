@@ -21,8 +21,11 @@ from __future__ import annotations
 import argparse
 import csv
 import os
+import platform
+import sys
 import time
 from collections import defaultdict
+from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
@@ -40,6 +43,40 @@ SCALING = {"nn": ("nn", {}), "2opt_nl10": ("2opt", {"neighbour_k": 10}),
 CHRISTOFIDES_BIG_SEEDS = 5          # seeds of Christofides for n > 500
 PAIRS = [("2opt", "christofides"), ("christofides", "nn"), ("nn", "doubletree")]
 OPT_TOL = 1e-9                      # gap below this counts as hitting OPT
+
+
+def cpu_name() -> str:
+    if sys.platform == "win32":   # platform.processor() only gives the family on Windows
+        import winreg
+        key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0")
+        return winreg.QueryValueEx(key, "ProcessorNameString")[0].strip()
+    try:
+        with open("/proc/cpuinfo") as f:
+            return next(l.split(":", 1)[1].strip() for l in f if l.startswith("model name"))
+    except (OSError, StopIteration):
+        return platform.processor() or "unknown"
+
+
+def ram_gb() -> float:
+    if sys.platform == "win32":
+        import ctypes
+
+        class MemStatus(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong)] + [
+                (n, ctypes.c_ulonglong) for n in ("total", "avail", "tpf", "apf", "tv", "av", "aev")]
+
+        m = MemStatus(dwLength=ctypes.sizeof(MemStatus))
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+        return m.total / 2**30
+    return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+
+
+def environment() -> str:
+    """One line naming the machine, Python, the packages and the LKH binary of a run."""
+    pkgs = " ".join(f"{p} {version(p)}" for p in ("numpy", "scipy", "networkx"))
+    return (f"environment: {platform.platform()} | {cpu_name()}, {os.cpu_count()} logical cores | "
+            f"RAM {ram_gb():.1f} GiB | Python {sys.version.split()[0]} | {pkgs} | "
+            f"LKH_BIN={os.environ.get('LKH_BIN', '(not set)')}")
 
 
 def random_D(n, seed):
@@ -219,6 +256,7 @@ def main():
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     seeds = range(a.seeds)
+    print(environment(), flush=True)
     if "lkh" not in HEUR:
         print("warning: LKH_BIN is not set, lkh is skipped")
     print(f"seeds 0..{a.seeds - 1}. Random: the seed draws the instance, start = 0. TSPLIB: the instance "
