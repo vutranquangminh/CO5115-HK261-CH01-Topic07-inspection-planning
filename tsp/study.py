@@ -2,13 +2,19 @@
 
     python -m tsp.study [--seeds 30] [--sizes 50 100 200 500 1000] [--out results/tv3]
 
-1. Random points, n = 10, 12, 15: gap of every heuristic to Held-Karp.
-2. TSPLIB eil51, berlin52: gap to the published optimum. The instance is fixed, so the seed
-   picks the start vertex (start = seed mod n).
-3. Scaling, n = 50 .. 1000: time and 2-opt counters, with and without neighbour lists.
+1. Random points, n = 10, 12, 15: gap of every heuristic to Held-Karp. The seed draws the
+   instance; the start is always 0.
+2. TSPLIB eil51, berlin52: gap to the published optimum. The instance is fixed and no solver
+   draws random numbers, so the seed only picks the start vertex (start = seed mod n).
+3. Scaling, n = 50 .. 1000: time and 2-opt counters of nn, 2-opt (with and without neighbour
+   lists), double-tree and Christofides. Christofides runs only CHRISTOFIDES_BIG_SEEDS seeds
+   for n > 500, because its O(n^3) matching takes about a minute per run at n = 1000.
+4. Statistics on the random gaps: paired Wilcoxon tests with Holm correction, how often 2-opt
+   hits OPT, and the largest gap of each method.
 
-Writes raw CSVs, summary_*.csv (median, Q1, Q3) and scaling.png (log-log). lkh runs only when
-LKH_BIN is set. These are fixture runs: they check the solvers, they are not pipeline results.
+Writes raw CSVs, summary_*.csv (median, Q1, Q3, runs), stats_*.csv and scaling.png (log-log).
+lkh runs only when LKH_BIN is set. These are fixture runs: they check the solvers, they are
+not pipeline results.
 """
 from __future__ import annotations
 
@@ -20,6 +26,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
+from scipy.stats import wilcoxon
 
 from tsp import solve_tour, tour_length
 from tsp.tsplib import load_euc2d
@@ -28,7 +35,11 @@ FIX = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "tsplib"
 OPT = {"eil51": 426, "berlin52": 7542}
 HEUR = ["nn", "2opt", "christofides", "doubletree"] + (["lkh"] if os.environ.get("LKH_BIN") else [])
 SCALING = {"nn": ("nn", {}), "2opt_nl10": ("2opt", {"neighbour_k": 10}),
-           "2opt_full": ("2opt", {"neighbour_k": None})}
+           "2opt_full": ("2opt", {"neighbour_k": None}), "doubletree": ("doubletree", {}),
+           "christofides": ("christofides", {})}
+CHRISTOFIDES_BIG_SEEDS = 5          # seeds of Christofides for n > 500
+PAIRS = [("2opt", "christofides"), ("christofides", "nn"), ("nn", "doubletree")]
+OPT_TOL = 1e-9                      # gap below this counts as hitting OPT
 
 
 def random_D(n, seed):
@@ -61,9 +72,11 @@ def exp_tsplib(seeds):
     for name, opt in OPT.items():
         D = load_euc2d(FIX / f"{name}.tsp")
         for s in seeds:
+            start = s % len(D)
             for m in HEUR:
-                L, dt, _ = run(D, m, start=s % len(D))
-                rows.append(dict(instance=name, seed=s, method=m, length=L, opt=opt, gap=L / opt - 1, time=dt))
+                L, dt, _ = run(D, m, start=start)
+                rows.append(dict(instance=name, seed=s, start=start, method=m, length=L, opt=opt,
+                                 gap=L / opt - 1, time=dt))
     return rows
 
 
@@ -73,6 +86,8 @@ def exp_scaling(seeds, sizes):
         for s in seeds:
             D = random_D(n, s)
             for variant, (m, kw) in SCALING.items():
+                if variant == "christofides" and n > 500 and s >= CHRISTOFIDES_BIG_SEEDS:
+                    continue
                 L, dt, c = run(D, m, **kw)
                 rows.append(dict(n=n, seed=s, variant=variant, length=L, time=dt,
                                  two_opt_moves=c.get("two_opt_moves", ""),
@@ -96,7 +111,7 @@ def summarize(rows, by, cols, path):
         groups[tuple(r[k] for k in by)].append(r)
     out = []
     for key in sorted(groups):
-        rec = dict(zip(by, key))
+        rec = dict(zip(by, key), runs=len(groups[key]))
         for c in cols:
             v = [r[c] for r in groups[key] if r[c] != ""]
             q1, med, q3 = np.percentile(v, [25, 50, 75]) if v else ("", "", "")
@@ -107,8 +122,69 @@ def summarize(rows, by, cols, path):
     for rec in out:
         cells = [f"{c}={rec[c + '_median']:.4g} [{rec[c + '_q1']:.4g}, {rec[c + '_q3']:.4g}]"
                  for c in cols if rec[c + "_median"] != ""]
-        print("  " + " ".join(f"{k}={rec[k]}" for k in by).ljust(36) + "  ".join(cells))
+        print("  " + " ".join(f"{k}={rec[k]}" for k in by).ljust(36)
+              + f" runs={rec['runs']:<3d} " + "  ".join(cells))
     return out
+
+
+def holm(p):
+    """Holm step-down adjusted p-values, in the input order."""
+    order = np.argsort(p)
+    adj, run_max = np.empty(len(p)), 0.0
+    for i, j in enumerate(order):
+        run_max = max(run_max, min(1.0, (len(p) - i) * p[j]))
+        adj[j] = run_max
+    return adj
+
+
+def gap_stats(rand_rows, tsplib_rows, out):
+    """Paired Wilcoxon + Holm on the random gaps, 2-opt OPT hits, largest gap per method."""
+    gap = {(r["n"], r["method"], r["seed"]): r["gap"] for r in rand_rows}
+    ns = sorted({r["n"] for r in rand_rows})
+    seeds = sorted({r["seed"] for r in rand_rows})
+    tests = []
+    for a, b in PAIRS:
+        for n in ns:
+            x = np.array([gap[n, a, s] for s in seeds])
+            y = np.array([gap[n, b, s] for s in seeds])
+            tests.append(dict(n=n, a=a, b=b, seeds=len(seeds), median_gap_a=np.median(x),
+                              median_gap_b=np.median(y), a_wins=int((x < y).sum()),
+                              ties=int((x == y).sum()), p_raw=wilcoxon(x, y).pvalue))
+    for t, p in zip(tests, holm([t["p_raw"] for t in tests])):
+        t["p_holm"] = p
+        t["significant_0.05"] = p < 0.05
+    write_csv(tests, out / "stats_wilcoxon.csv")
+    print(f"\n== stats_wilcoxon: paired two-sided Wilcoxon on random gaps, Holm over {len(tests)} tests ==")
+    for t in tests:
+        print(f"  n={t['n']:<3d} {t['a']:>12s} vs {t['b']:<12s} median {100 * t['median_gap_a']:5.1f}% vs "
+              f"{100 * t['median_gap_b']:5.1f}%  a better on {t['a_wins']}/{t['seeds']} (ties {t['ties']})  "
+              f"p_raw={t['p_raw']:.2g}  p_holm={t['p_holm']:.2g}  {'*' if t['significant_0.05'] else 'ns'}")
+
+    hits = defaultdict(lambda: [0, 0])
+    for r in rand_rows:
+        hits["random", f"n={r['n']}", r["method"]][0] += r["gap"] < OPT_TOL
+        hits["random", f"n={r['n']}", r["method"]][1] += 1
+    for r in tsplib_rows:
+        hits["tsplib", r["instance"], r["method"]][0] += r["gap"] < OPT_TOL
+        hits["tsplib", r["instance"], r["method"]][1] += 1
+    hits = [dict(data=d, instance=i, method=m, hits=h, runs=k) for (d, i, m), (h, k) in sorted(hits.items())]
+    write_csv(hits, out / "stats_opt_hits.csv")
+    print(f"\n== stats_opt_hits: runs with gap < {OPT_TOL:g} (Held-Karp OPT or published TSPLIB OPT) ==")
+    for h in hits:
+        print(f"  {h['data']:7s} {h['instance']:9s} {h['method']:12s} {h['hits']}/{h['runs']}")
+
+    worst = []
+    for data, rows in (("random", rand_rows), ("tsplib", tsplib_rows)):
+        for m in sorted({r["method"] for r in rows}):
+            g = [r for r in rows if r["method"] == m]
+            w = max(g, key=lambda r: r["gap"])
+            where = f"n={w['n']}" if data == "random" else f"{w['instance']} start={w['start']}"
+            worst.append(dict(data=data, method=m, runs=len(g), max_gap=w["gap"],
+                              at=f"{where} seed={w['seed']}"))
+    write_csv(worst, out / "stats_max_gap.csv")
+    print("\n== stats_max_gap: largest gap per method over all runs ==")
+    for w in worst:
+        print(f"  {w['data']:7s} {w['method']:12s} {100 * w['max_gap']:5.1f}%  ({w['runs']} runs, at {w['at']})")
 
 
 def plot_scaling(summary, path):
@@ -125,7 +201,8 @@ def plot_scaling(summary, path):
         med = np.array([r["time_median"] for r in s])
         err = [med - [r["time_q1"] for r in s], [r["time_q3"] for r in s] - med]
         ax.errorbar(n, med, yerr=err, marker="o", capsize=3, label=v)
-        print(f"  {v:10s} {np.polyfit(np.log(n), np.log(med), 1)[0]:.2f}")
+        runs = ", ".join(f"{int(r['n'])}:{r['runs']}" for r in s)
+        print(f"  {v:12s} {np.polyfit(np.log(n), np.log(med), 1)[0]:.2f}   (runs per n: {runs})")
     ax.set(xscale="log", yscale="log", xlabel="n", ylabel="time (s), median and IQR",
            title="TSP solvers: running time against n")
     ax.grid(True, which="both", alpha=0.3)
@@ -144,13 +221,16 @@ def main():
     seeds = range(a.seeds)
     if "lkh" not in HEUR:
         print("warning: LKH_BIN is not set, lkh is skipped")
+    print(f"seeds 0..{a.seeds - 1}. Random: the seed draws the instance, start = 0. TSPLIB: the instance "
+          "is fixed and no solver is randomised, so the seed only sets start = seed mod n.")
 
-    rows = exp_random(seeds)
-    write_csv(rows, a.out / "gap_random.csv")
-    summarize(rows, ["n", "method"], ["gap"], a.out / "summary_gap_random.csv")
-    rows = exp_tsplib(seeds)
-    write_csv(rows, a.out / "gap_tsplib.csv")
-    summarize(rows, ["instance", "method"], ["gap"], a.out / "summary_gap_tsplib.csv")
+    rand_rows = exp_random(seeds)
+    write_csv(rand_rows, a.out / "gap_random.csv")
+    summarize(rand_rows, ["n", "method"], ["gap"], a.out / "summary_gap_random.csv")
+    tsplib_rows = exp_tsplib(seeds)
+    write_csv(tsplib_rows, a.out / "gap_tsplib.csv")
+    summarize(tsplib_rows, ["instance", "method"], ["gap"], a.out / "summary_gap_tsplib.csv")
+    gap_stats(rand_rows, tsplib_rows, a.out)
     rows = exp_scaling(seeds, a.sizes)
     write_csv(rows, a.out / "scaling.csv")
     summary = summarize(rows, ["n", "variant"], ["time", "two_opt_moves", "two_opt_evals"],
