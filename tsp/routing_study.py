@@ -22,13 +22,14 @@ import os
 import time
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
+from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
 
 from experiments.routing_study import INFLATE, scene, viewpoints
 from routing import build_voxels, distance_matrix, max_triangle_violation
-from tsp.study import OPT_TOL, run, summarize, write_csv
+from tsp.study import OPT_TOL, environment, run, summarize, write_csv
 
 RES = 0.5                     # voxel size of TV4's study
 SMALL, LARGE = (10, 12, 15), (50, 100, 200)
@@ -83,6 +84,7 @@ def main():
     ap.add_argument("--workers", type=int, default=os.cpu_count())
     ap.add_argument("--out", type=Path, default=Path("results/tv3"))
     a = ap.parse_args()
+    print(environment(), f"| trimesh {version('trimesh')}", flush=True)
     if not os.environ.get("LKH_BIN"):
         raise SystemExit("LKH_BIN is not set: LKH is the reference for k >= 50")
     seeds = range(a.seeds)
