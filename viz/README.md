@@ -1,0 +1,35 @@
+# viz/ (TV5)
+
+Animations and static figures of coverage plans, for the video and the report.
+
+## Public functions
+
+- `plot_plans(mesh, cands, Vis, plans, out, leg=None, title=None)`: final state of 1 to 4 plans side by side as a PNG,
+  O(sum of path lengths + |F|).
+- `animate_plans(mesh, cands, Vis, plans, out, leg=None, fps=15, seconds=12.0, title=None)`: all plans fly at the same
+  speed, faces turn green when seen; `.gif` (Pillow) or `.mp4` (needs ffmpeg). Returns the number of frames.
+- `web.scene_data(name, title, mesh, cands, Vis, plans, leg=None, tau=None, labels=None)` and
+  `web.write_site(scenes, out, figures=(), summary=None)`: the interactive viewer page, O(sum of path lengths + |F|)
+  per plan.
+
+## Commands
+
+```bash
+make viz                                                   # after make study; uses results/tv5/chosen.json
+make serve                                                 # viewer at http://localhost:8000/viz/ (PORT=...)
+python -m viz --out results/tv5/viz [--config results/tv5/chosen.json] [--fps 15] [--seconds 12]
+```
+
+## Outputs
+
+`results/tv5/viz/corner.{gif,png}` (two-phase vs joint on the counterexample) and `box.{gif,png}` (two-phase greedy,
+distance-aware greedy and ACO on the box scene, flight paths around the building). The PNGs are copied to
+`report/figures/tv5/`. `results/tv5/viz/index.html` is the local web viewer: each scene replays the plans in an
+interactive 3D view (play, scrub, speed, rotate with synced cameras, live coverage table), and a "Study results" tab
+shows the study figures, the GIFs and `summary.md`. The page is self-contained (data inlined, canvas 2D drawing,
+no external scripts), so it opens instantly and works offline. Without a config file, `lam = 1.0` and the `aco_joint` defaults are used.
+
+## Stand-in note
+
+The box scene is a synthetic stand-in until `geometry/` and `routing/` are merged; then build `Vis` with
+`visibility_matrix` and `D` over all candidates with `distance_matrix(cands[:, :3], voxels)`.

@@ -42,6 +42,9 @@ flows between the modules is in [`03-pipeline-and-data.md`](03-pipeline-and-data
 ```bash
 python -m pytest -q                         # every unit test
 python -m pytest tests/test_<module>.py -q  # one module
+make run                                    # TV5: tests, full study (tables, figures), animations
+make quick                                  # TV5: smoke test of the study, seconds
+make serve                                  # TV5: local web viewer, http://localhost:8000/viz/
 git switch main && git pull                 # before starting a branch
 ```
 

@@ -8,3 +8,4 @@ Add a row in the same pull request as the work it describes.
 
 | Date | Member | Tool | Scope | What the member checked |
 |---|---|---|---|---|
+| 28/11/2026 | `TrNgTien` (TV5) | Claude Code (Claude Opus 5.5 orchestrating Claude Sonnet 5.5 subagents; Opus 5.5 for the report drafts) | extensions/ (distance-aware greedy, MMAS ACO, exact subset DP, corner counterexample, synthetic box scene), viz/ (coverage and tour animation, local 3D web viewer), extensions/study.py, Makefile, unit tests, drafts of the TV5 report sections and video script | Unit tests and the study run by the tool; review and explanation by the member pending |
