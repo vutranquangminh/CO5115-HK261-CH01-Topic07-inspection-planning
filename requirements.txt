@@ -1,4 +1,7 @@
 numpy
 scipy
-networkx
+trimesh
+matplotlib
+pyyaml
 pytest
+networkx
