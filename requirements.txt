@@ -4,3 +4,4 @@ trimesh
 matplotlib
 pyyaml
 pytest
+networkx
