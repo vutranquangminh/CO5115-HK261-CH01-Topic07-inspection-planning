@@ -1,0 +1,40 @@
+# geometry (TV1)
+
+Surface mesh loading and QEM simplification, pinhole camera frustum model, candidate
+viewpoint generation, and BVH-accelerated visibility matrix construction.
+
+## Frozen Public API (`PLAN.md` section 3)
+
+```python
+from geometry import load_mesh, generate_candidates, visibility_matrix
+
+mesh = load_mesh("big_ben", target_faces=400)                # .vertices, .faces, .normals, .areas
+cands = generate_candidates(mesh, n=300, seed=0, mode="hybrid")  # (n, 5): x, y, z, yaw, pitch
+Vis = visibility_matrix(mesh, cands, {"d_max": 18.0})        # scipy.sparse.csr_matrix (|F|, |V|), 0/1
+```
+
+Every stage also accepts `counters: dict | None = None` to report language-independent
+work counts (`rays_cast`, `bvh_node_visits`, `ray_tri_tests`, `proposals`, `rejected_inside`,
+`collapses`, `heap_pops`).
+
+## Conventions (`docs/03-pipeline-and-data.md` section 5)
+
+- **Pose `(x, y, z, yaw, pitch)`:** world coordinates in metres (`+Z` up), `yaw` in `[-pi, pi]`
+  and `pitch` in `[-pi/2, pi/2]` in **radians**. Optical axis:
+  `d = (cos(pitch) * cos(yaw), cos(pitch) * sin(yaw), sin(pitch))`.
+- **Camera `cam`:** `Camera` instance, `dict`, or `None`. Default rectangular frustum
+  `fov_h_deg=90.0`, `fov_v_deg=60.0`, `d_min=1.0`, `d_max=10.0`, `theta_deg=60.0`. Passing
+  `{"fov_deg": 90.0, ...}` selects a symmetric cone frustum.
+- **Shared cache (`Vis_<mesh>_<seed>.npz`):** written by `save_visibility_cache(...)` in
+  standard SciPy CSR `.npz` layout so `scipy.sparse.load_npz` reads `Vis` directly, while
+  `load_visibility_cache(...)` also recovers `cands`, `areas`, and JSON metadata.
+- **Bircher helper:** `make_face_sampler(mesh, cam)` returns `sample_fn(face_idx, n, rng)`
+  whose rows are guaranteed to pass all four visibility checks on `face_idx`.
+
+## Commands
+
+```bash
+python -m pytest -q tests/test_geometry.py
+python -m geometry.study all --config configs/geometry_study.json --out results/tv1
+python -m geometry.study export-cache --config configs/geometry_study.json
+```

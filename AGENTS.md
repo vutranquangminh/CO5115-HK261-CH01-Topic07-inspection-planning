@@ -16,7 +16,11 @@ those, do not do it.
    experimental standards, deliverables and grading.
 2. [`PLAN.md`](./PLAN.md): who owns which module, the frozen function signatures, fixtures, the timeline and the team
    rules.
-3. [`.agents/skills/experiment-loop/SKILL.md`](./.agents/skills/experiment-loop/SKILL.md): how to measure and compare.
+3. [`docs/01-reviewable-delivery.md`](./docs/01-reviewable-delivery.md): issue, branch, commits, pull request, review.
+4. [`docs/03-pipeline-and-data.md`](./docs/03-pipeline-and-data.md): what flows between the modules.
+5. [`.agents/skills/experiment-loop/SKILL.md`](./.agents/skills/experiment-loop/SKILL.md): how to measure and compare.
+
+Everything else is listed in [`docs/00-index.md`](./docs/00-index.md).
 
 ## Hard Constraints
 
@@ -59,18 +63,18 @@ it as counters, so results can be compared across machines and languages.
 ```text
 REQUIREMENTS.md     the assignment
 PLAN.md             roles, frozen interfaces, fixtures, timeline, team rules
-docs/               source documents (PDF) and the AI usage log
+docs/               index, delivery workflow, getting started, pipeline and data, AI usage log, source PDFs
 geometry/           TV1: mesh, camera, candidates, visibility matrix
 setcover/           TV2: greedy, lazy greedy, ILP, LP relaxation
 tsp/, bircher/      TV3: tour solvers, Bircher 2016 reproduction
 routing/            TV4: voxel grid, Dijkstra / A*, metric closure
 experiments/        TV4: runner, statistics, plots
 extensions/, viz/   TV5: joint methods, animation
-tests/              unit tests and fixtures
+tests/              unit tests and fixtures; rules in tests/README.md
 configs/            experiment configurations
 data/cache/         shared Vis_<mesh>_<seed>.npz and D_<mesh>_<seed>.npy (ignored)
 results/            experiment output (ignored)
-report/             report sources
+report/             report sources and video material; structure in report/README.md
 ```
 
 ## Rules
@@ -93,7 +97,9 @@ report/             report sources
 
 ## Git And Naming
 
-`main` is protected: changes arrive through a pull request, and the `build` check (the unit tests) has to pass.
+`main` is protected: changes arrive through a pull request, the `build` check (the unit tests) has to pass, and one
+other member has to approve. Pull requests are squash-merged and the branch is deleted. The long form of this section
+is [`docs/01-reviewable-delivery.md`](./docs/01-reviewable-delivery.md).
 
 | What | Format | Example |
 |---|---|---|
@@ -104,7 +110,8 @@ report/             report sources
 
 - Work type is one of `feat`, `bugfix`, `docs`, `chore`, `refactor`, `test`, `infra`. The description is short
   kebab-case.
-- An issue comes first. Its number is the branch number; search existing issues before creating one.
+- An issue comes first, opened with an issue form and labelled (project, one type, one status, at least one scope).
+  Its number is the branch number; search existing issues before creating one.
 - The PR body links the issue with `Closes #<issue>`.
 - The `[inspection-planning]` prefix is for issue and PR titles only, never for commit messages.
 - Do not rename the head branch of an open PR: GitHub closes the PR.

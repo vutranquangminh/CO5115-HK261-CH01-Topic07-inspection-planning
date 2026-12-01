@@ -1,0 +1,60 @@
+name: 'Documentation or report'
+description: 'Docs, report sections, video material.'
+title: '[inspection-planning] '
+labels: ['inspection-planning', 'type: documentation', 'status: backlog']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Follow docs/01-reviewable-delivery.md. Add a scope label and an assignee. Search existing issues first.
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Scope area
+      description: Main surface of the change.
+      multiple: true
+      options:
+        - 'Geometry and visibility (geometry/)'
+        - 'Set cover (setcover/)'
+        - 'TSP and Bircher (tsp/, bircher/)'
+        - 'Routing (routing/)'
+        - 'Experiments (experiments/)'
+        - 'Extensions and visualisation (extensions/, viz/)'
+        - 'Report and video (report/)'
+        - 'Infra (.github/, requirements, configs)'
+        - 'Docs (docs/, root documents)'
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 'Problem'
+      description: 'What is missing, wrong or unclear, and who needs it.'
+    validations:
+      required: true
+
+  - type: textarea
+    id: scope-detail
+    attributes:
+      label: 'Scope'
+      description: 'Files, functions and experiments this issue covers.'
+    validations:
+      required: true
+
+  - type: textarea
+    id: exclusions
+    attributes:
+      label: 'Out of scope'
+      description: 'What this issue deliberately leaves alone.'
+    validations:
+      required: false
+
+  - type: textarea
+    id: done
+    attributes:
+      label: 'Done when'
+      description: 'The document exists, is linked from the index, and matches the code.'
+    validations:
+      required: true
