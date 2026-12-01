@@ -1,4 +1,8 @@
 numpy
 scipy
+trimesh
+matplotlib
+pyyaml
 pytest
+networkx
 matplotlib>=3.9

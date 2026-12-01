@@ -1,0 +1,16 @@
+# Smoke run of the experiment runner on the stand-in stages:
+#   python -m experiments --config configs/runner_smoke.yaml --stages tests.stub_stages:STAGES
+out: results/runner_smoke
+seeds: 5
+tau: 0.95
+alpha: 0.05
+measure_memory: false
+candidates: {n: 60, mode: uniform}
+camera: {d_max: 8.0}
+voxels: {res: 0.5, inflate: 0.3}
+distance: {method: astar, smooth: true}
+meshes:
+  - {name: box, path: box, target_faces: 200}
+pipelines:
+  - {name: greedy+identity, setcover: greedy, tsp: identity}
+  - {name: greedy+nn, setcover: greedy, tsp: nn}
