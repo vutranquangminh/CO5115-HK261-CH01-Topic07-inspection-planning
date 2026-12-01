@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TV5 Plan Viewer</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --card: #ffffff; --fg: #1f2328; --muted: #5b636e; --line: #dfe1e4;
+    --accent: #2457d6; --accent-fg: #ffffff; --canvas: #fbfbfa; --grid: rgba(0, 0, 0, 0.09);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15171a; --card: #1e2125; --fg: #e8eaed; --muted: #9aa1ab; --line: #33373d;
+      --accent: #7aa2ff; --accent-fg: #0b1020; --canvas: #181a1e; --grid: rgba(255, 255, 255, 0.08);
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1320px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  .lead { color: var(--muted); margin: 0 0 16px; max-width: 80ch; }
+  .legend { display: inline-flex; gap: 14px; flex-wrap: wrap; margin-left: 4px; }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+  nav { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  nav button, .controls button {
+    font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--fg);
+    padding: 6px 14px; border-radius: 8px; cursor: pointer;
+  }
+  nav button[aria-selected="true"], .controls button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+  .controls input[type=range] { flex: 1 1 240px; accent-color: var(--accent); }
+  .controls select { font: inherit; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; }
+  #clock { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 12ch; }
+  .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 10px; margin-bottom: 10px; }
+  .panel { margin: 0; }
+  .panel figcaption { font-weight: 650; text-align: center; margin-bottom: 4px; }
+  canvas { display: block; width: 100%; aspect-ratio: 1 / 0.9; border-radius: 8px; background: var(--canvas);
+           touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; min-width: 80px; }
+  .bar > span { display: block; height: 100%; background: #59bf66; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 14px; }
+  .grid figure { margin: 0; }
+  .grid img { width: 100%; height: auto; border-radius: 8px; background: #fff; }
+  .grid figcaption { color: var(--muted); font-size: 0.9rem; margin-top: 6px; }
+  #summary { margin-top: 18px; }
+  #summary table { margin: 8px 0 16px; font-size: 0.9rem; }
+  #summary pre, #summary code { background: var(--bg); border-radius: 6px; }
+  #summary pre { padding: 10px; overflow-x: auto; }
+  .note { color: var(--muted); font-size: 0.85rem; margin-top: 14px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>TV5 inspection plans</h1>
+  <p class="lead">Each panel is one plan; all UAVs fly at the same speed, so a shorter tour finishes first. Drag to rotate
+    (all panels turn together), scroll to zoom, double-click to reset the view.
+    <span class="legend">
+      <span><i class="sw" style="background:#d6d3d1"></i>not seen</span>
+      <span><i class="sw" style="background:#59bf66"></i>covered</span>
+      <span><i class="sw" style="background:#ff8c00"></i>seen by the latest photo</span>
+    </span>
+  </p>
+  <nav id="tabs" role="tablist"></nav>
+
+  <section id="viewer" class="card">
+    <div class="controls">
+      <button id="play" class="primary">Play</button>
+      <input id="time" type="range" min="0" max="1000" value="0" aria-label="Flight progress">
+      <label>Speed <select id="speed">
+        <option value="0.5">0.5x</option><option value="1" selected>1x</option>
+        <option value="2">2x</option><option value="4">4x</option>
+      </select></label>
+      <span id="clock"></span>
+    </div>
+    <div id="panels" class="panels"></div>
+    <div class="scroll"><table id="stats"></table></div>
+  </section>
+
+  <section id="results-panel" class="card" hidden>
+    <div id="figs" class="grid"></div>
+    <article id="summary"></article>
+  </section>
+
+  <p class="note">Synthetic convex box: a stand-in for geometry/ + routing/ until they are merged. Generated by
+    <code>python -m viz</code>; self-contained, no internet needed.</p>
+</main>
+<script>
+const DATA = __DATA__;
+const FACE = [[214, 211, 209], [89, 191, 102], [255, 140, 0]];  // not seen, covered, latest photo
+const PLAN = ["#1f77b4", "#9467bd", "#d62728", "#8c564b"];
+const SECONDS = 12;                                            // a full replay at 1x
+const LIGHT = norm([0.3, -0.5, 0.8]);
+const css = getComputedStyle(document.documentElement);
+const fg = css.getPropertyValue("--fg").trim(), gridCol = css.getPropertyValue("--grid").trim();
+const panelsEl = document.getElementById("panels"), slider = document.getElementById("time");
+const btn = document.getElementById("play"), speedSel = document.getElementById("speed");
+const HOME = { az: -60 * Math.PI / 180, el: 25 * Math.PI / 180, zoom: 1 };
+let cur = null, geo = null, panels = [], s = 0, playing = false, last = 0, drag = null;
+let cam = { ...HOME };
+
+function norm(v) { const l = Math.hypot(...v) || 1; return v.map(x => x / l); }
+function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+const maxLen = () => Math.max(...cur.plans.map(p => p.length), 1e-9);
+
+function prepScene(sc) {
+  const pts = sc.vertices.concat(...sc.plans.map(p => p.path));
+  const lo = [0, 1, 2].map(d => Math.min(...pts.map(q => q[d]))), hi = [0, 1, 2].map(d => Math.max(...pts.map(q => q[d])));
+  const c = lo.map((l, d) => (l + hi[d]) / 2), rad = Math.max(Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2, 1e-6);
+  const V = sc.vertices;
+  const normals = sc.faces.map(([a, b, d]) => {
+    const u = [0, 1, 2].map(k => V[b][k] - V[a][k]), w = [0, 1, 2].map(k => V[d][k] - V[a][k]);
+    return norm([u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]);
+  });
+  const raw = Math.max(hi[0] - lo[0], hi[1] - lo[1]) / 8, p10 = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map(m => m * p10).find(v => v >= raw);
+  const g0 = [0, 1].map(d => Math.floor(lo[d] / step) * step), g1 = [0, 1].map(d => Math.ceil(hi[d] / step) * step);
+  const grid = [];
+  for (let x = g0[0]; x <= g1[0] + 1e-9; x += step) grid.push([[x, g0[1], lo[2]], [x, g1[1], lo[2]]]);
+  for (let y = g0[1]; y <= g1[1] + 1e-9; y += step) grid.push([[g0[0], y, lo[2]], [g1[0], y, lo[2]]]);
+  return { c, rad, normals, grid, total: sc.areas.reduce((a, b) => a + b, 0) };
+}
+
+function stateOf(p, sc, t) {
+  const st = Math.min(t, p.length);
+  let k = 0;
+  while (k < p.arrival.length && p.arrival[k] <= st + 1e-9) k++;
+  k = Math.max(k, 1);
+  const fs = new Uint8Array(sc.faces.length);
+  let cov = 0;
+  for (let f = 0; f < fs.length; f++) if (p.first[f] < k) { fs[f] = 1; cov += sc.areas[f]; }
+  for (const f of p.seen[k - 1]) fs[f] = 2;
+  let idx = 0;
+  while (idx < p.cum.length && p.cum[idx] <= st) idx++;
+  let pos = p.path[p.path.length - 1];
+  if (idx < p.cum.length) {
+    const a = p.cum[idx - 1], b = p.cum[idx], w = b > a ? (st - a) / (b - a) : 0;
+    pos = [0, 1, 2].map(d => p.path[idx - 1][d] + w * (p.path[idx][d] - p.path[idx - 1][d]));
+  }
+  return { k, fs, cov, st, pos, flown: p.path.slice(0, idx).concat([pos]) };
+}
+
+function render() {
+  if (!cur) return;
+  const { az, el } = cam, ce = Math.cos(el), se = Math.sin(el);
+  const dir = [ce * Math.cos(az), ce * Math.sin(az), se];            // towards the viewer
+  const r = [-Math.sin(az), Math.cos(az), 0], u = [-se * Math.cos(az), -se * Math.sin(az), ce];
+  const proj = q => { const x = q[0] - geo.c[0], y = q[1] - geo.c[1], z = q[2] - geo.c[2];
+                      return [x * r[0] + y * r[1], x * u[0] + y * u[1] + z * u[2], x * dir[0] + y * dir[1] + z * dir[2]]; };
+  const PV = cur.vertices.map(proj);
+  const shade = geo.normals.map(n => 0.5 + 0.35 * Math.abs(dot(n, dir)) + 0.15 * Math.abs(dot(n, LIGHT)));
+  const faceDepth = cur.faces.map(([a, b, c]) => (PV[a][2] + PV[b][2] + PV[c][2]) / 3);
+  const dpr = window.devicePixelRatio || 1, rows = [];
+  panels.forEach(({ canvas, ctx, p }, i) => {
+    const cw = Math.round(canvas.clientWidth * dpr), ch = Math.round(canvas.clientHeight * dpr);
+    if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+    const sc = cam.zoom * Math.min(cw, ch) / (2.1 * geo.rad), X = v => cw / 2 + v[0] * sc, Y = v => ch / 2 - v[1] * sc;
+    const col = PLAN[i % PLAN.length], st = stateOf(p, cur, s);
+    const line = (pts, color, width) => {
+      ctx.strokeStyle = color; ctx.lineWidth = width * dpr; ctx.beginPath();
+      pts.forEach((v, j) => j ? ctx.lineTo(X(v), Y(v)) : ctx.moveTo(X(v), Y(v))); ctx.stroke();
+    };
+    const dotAt = (v, rad, fill, stroke) => {
+      ctx.beginPath(); ctx.arc(X(v), Y(v), rad * dpr, 0, 2 * Math.PI);
+      if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+      if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.5 * dpr; ctx.stroke(); }
+    };
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.lineCap = ctx.lineJoin = "round";
+    for (const [a, b] of geo.grid) line([proj(a), proj(b)], gridCol, 1);
+    ctx.globalAlpha = 0.25; line(p.path.map(proj), col, 1); ctx.globalAlpha = 1;
+    // painter's algorithm: faces, flown legs and markers sorted far to near
+    const items = cur.faces.map((_, f) => [faceDepth[f], 0, f]);
+    const fl = st.flown.map(proj);
+    for (let j = 1; j < fl.length; j++) items.push([(fl[j - 1][2] + fl[j][2]) / 2, 1, fl[j - 1], fl[j]]);
+    p.viewpoints.forEach((v, j) => { const q = proj(v); items.push([q[2], 2, q, j < st.k]); });
+    const v = p.viewpoints[st.k - 1], d = p.dirs[st.k - 1], ray = 0.25 * geo.rad;
+    const a = proj(v), b = proj([0, 1, 2].map(j => v[j] + ray * d[j])), uav = proj(st.pos);
+    items.push([(a[2] + b[2]) / 2 + 1e-6, 3, a, b], [uav[2] + 2e-6, 4, uav]);
+    items.sort((m, n) => m[0] - n[0]);
+    for (const it of items) {
+      if (it[1] === 0) {
+        const f = it[2], [ia, ib, ic] = cur.faces[f], k = shade[f], base = FACE[st.fs[f]];
+        const fill = `rgb(${base.map(x => Math.round(x * k)).join(",")})`;
+        ctx.fillStyle = ctx.strokeStyle = fill; ctx.lineWidth = 0.8 * dpr;
+        ctx.beginPath(); ctx.moveTo(X(PV[ia]), Y(PV[ia])); ctx.lineTo(X(PV[ib]), Y(PV[ib])); ctx.lineTo(X(PV[ic]), Y(PV[ic]));
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      } else if (it[1] === 1) line([it[2], it[3]], col, 3);
+      else if (it[1] === 2) it[3] ? dotAt(it[2], 4, col, null) : dotAt(it[2], 4, null, col);
+      else if (it[1] === 3) line([it[2], it[3]], fg, 2.5);
+      else dotAt(it[2], 6.5, "#e11d48", "#000");
+    }
+    rows.push({ p, i, cov: geo.total > 0 ? st.cov / geo.total : 0, st: st.st, k: st.k });
+  });
+  const tau = cur.tau == null ? "" : ` (target ${(100 * cur.tau).toFixed(0)}%)`;
+  document.getElementById("stats").innerHTML =
+    `<tr><th>Plan</th><th>Coverage${tau}</th><th></th><th>Flown / tour length</th><th>Photos</th></tr>` +
+    rows.map(r => `<tr><td><i class="sw" style="background:${PLAN[r.i % PLAN.length]}"></i>${r.p.name}</td>` +
+      `<td>${(100 * r.cov).toFixed(1)}%</td><td><div class="bar"><span style="width:${100 * r.cov}%"></span></div></td>` +
+      `<td>${r.st.toFixed(1)} / ${r.p.length.toFixed(1)} m${r.st >= r.p.length ? " (done)" : ""}</td>` +
+      `<td>${r.k} / ${r.p.order.length}</td></tr>`).join("");
+  document.getElementById("clock").textContent = `${s.toFixed(1)} m flown`;
+}
+
+function tick(now) {
+  if (!playing) return;
+  const L = maxLen();
+  s = Math.min(L, s + (now - last) / 1000 * Number(speedSel.value) * L / SECONDS);
+  last = now;
+  slider.value = Math.round(1000 * s / L);
+  render();
+  if (s >= L) setPlaying(false); else requestAnimationFrame(tick);
+}
+
+function setPlaying(on) {
+  playing = on && !!cur;
+  btn.textContent = playing ? "Pause" : "Play";
+  if (playing) {
+    if (s >= maxLen()) s = 0;
+    last = performance.now();
+    requestAnimationFrame(tick);
+  }
+}
+
+function show(tab) {
+  document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+  const results = tab === "results";
+  document.getElementById("viewer").hidden = results;
+  document.getElementById("results-panel").hidden = !results;
+  setPlaying(false);
+  if (results) return;
+  cur = DATA.scenes.find(sc => sc.name === tab);
+  geo = prepScene(cur);
+  s = 0; slider.value = 0; cam = { ...HOME };
+  panelsEl.innerHTML = cur.plans.map((p, i) =>
+    `<figure class="panel"><figcaption style="color:${PLAN[i % PLAN.length]}">${p.name}</figcaption><canvas></canvas></figure>`).join("");
+  panels = [...panelsEl.querySelectorAll("canvas")].map((canvas, i) => ({ canvas, ctx: canvas.getContext("2d"), p: cur.plans[i] }));
+  render();
+}
+
+function md(src) {  // the subset summary.md uses: headings, pipe tables, lists, fenced code, `code`, **bold**
+  const esc = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const inl = t => esc(t).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+  const L = src.split("\n"), out = [];
+  for (let i = 0; i < L.length; i++) {
+    const l = L[i];
+    if (l.startsWith("```")) {
+      const buf = [];
+      while (++i < L.length && !L[i].startsWith("```")) buf.push(L[i]);
+      out.push(`<pre>${esc(buf.join("\n"))}</pre>`);
+    } else if (/^#{1,6} /.test(l)) {
+      const n = l.indexOf(" ");
+      out.push(`<h${n + 1}>${inl(l.slice(n + 1))}</h${n + 1}>`);
+    } else if (l.trim().startsWith("|")) {
+      const rows = [];
+      while (i < L.length && L[i].trim().startsWith("|")) rows.push(L[i++].trim());
+      i--;
+      const body = rows.filter(r => !/^\|[\s:|-]+\|$/.test(r));
+      out.push('<div class="scroll"><table>' + body.map((r, j) => "<tr>" + r.replace(/^\||\|$/g, "").split("|")
+        .map(c => j ? `<td>${inl(c.trim())}</td>` : `<th>${inl(c.trim())}</th>`).join("") + "</tr>").join("") + "</table></div>");
+    } else if (/^\s*[-*] /.test(l)) {
+      const items = [];
+      while (i < L.length && /^\s*[-*] /.test(L[i])) items.push(`<li>${inl(L[i++].replace(/^\s*[-*] /, ""))}</li>`);
+      i--;
+      out.push(`<ul>${items.join("")}</ul>`);
+    } else if (l.trim()) out.push(`<p>${inl(l)}</p>`);
+  }
+  return out.join("\n");
+}
+
+const tabs = document.getElementById("tabs");
+for (const t of [...DATA.scenes.map(sc => [sc.name, sc.title]), ["results", "Study results"]]) {
+  const b = document.createElement("button");
+  b.dataset.tab = t[0]; b.textContent = t[1]; b.setAttribute("role", "tab");
+  b.onclick = () => { history.replaceState(null, "", "#" + t[0]); show(t[0]); };
+  tabs.appendChild(b);
+}
+btn.onclick = () => setPlaying(!playing);
+slider.oninput = () => { s = slider.value / 1000 * maxLen(); render(); };
+panelsEl.addEventListener("pointerdown", e => {
+  if (e.target.tagName !== "CANVAS") return;
+  drag = { x: e.clientX, y: e.clientY }; e.target.setPointerCapture(e.pointerId);
+});
+panelsEl.addEventListener("pointermove", e => {
+  if (!drag) return;
+  cam.az -= (e.clientX - drag.x) * 0.01;
+  cam.el = Math.max(-1.5, Math.min(1.5, cam.el + (e.clientY - drag.y) * 0.01));
+  drag = { x: e.clientX, y: e.clientY };
+  if (!playing) render();
+});
+panelsEl.addEventListener("pointerup", () => { drag = null; });
+panelsEl.addEventListener("pointercancel", () => { drag = null; });
+panelsEl.addEventListener("wheel", e => {
+  if (e.target.tagName !== "CANVAS") return;
+  e.preventDefault();
+  cam.zoom = Math.max(0.3, Math.min(8, cam.zoom * Math.exp(-e.deltaY * 0.0015)));
+  if (!playing) render();
+}, { passive: false });
+panelsEl.addEventListener("dblclick", () => { cam = { ...HOME }; if (!playing) render(); });
+window.addEventListener("resize", () => { if (!playing) render(); });
+document.addEventListener("keydown", e => {
+  if (e.code === "Space" && !document.getElementById("viewer").hidden && e.target.tagName !== "SELECT") {
+    e.preventDefault(); setPlaying(!playing);
+  }
+});
+
+document.getElementById("figs").innerHTML = DATA.figures.map(f =>
+  `<figure><img src="${f.src}" alt="${f.caption}" loading="lazy"><figcaption>${f.caption}</figcaption></figure>`).join("")
+  || "<p>No study figures found; run <code>make study</code>.</p>";
+if (DATA.summary) document.getElementById("summary").innerHTML = md(DATA.summary);
+
+const hash = location.hash.slice(1);
+show([...DATA.scenes.map(sc => sc.name), "results"].includes(hash) ? hash
+     : DATA.scenes.length ? DATA.scenes[0].name : "results");
+</script>
+</body>
+</html>

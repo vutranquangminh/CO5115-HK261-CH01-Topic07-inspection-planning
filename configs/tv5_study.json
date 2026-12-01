@@ -1,0 +1,15 @@
+{
+  "out": "results/tv5",
+  "figures": "report/figures/tv5",
+  "tau": 0.95,
+  "n_cands": 300,
+  "scene": {"size": [10.0, 6.0, 4.0], "cell": 1.0, "standoff": [1.5, 8.0], "half_fov_deg": 30.0,
+            "max_incidence_deg": 75.0, "uav_radius": 0.3},
+  "tuning_seeds": [100, 101, 102, 103, 104, 105, 106, 107, 108, 109],
+  "report_seeds": 30,
+  "aco": {"n_ants": 20, "n_iter": 50, "alpha": 1.0, "beta": 2.0, "rho": 0.1, "local_search": true},
+  "ablation": {"lam": [0.0, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0], "beta": [1.0, 2.0, 4.0], "alpha": [0.0, 1.0], "local_search": [true, false]},
+  "gap": {"size": [3.0, 2.0, 2.0], "n_cands": 14, "tau_factor": 0.9, "seeds": 30},
+  "robustness": {"instances": [0, 1, 2], "seeds": 30},
+  "scaling": {"n_cands": [100, 200, 400, 800, 1600, 3200], "seed": 0, "exact_n": [8, 10, 12, 14, 16], "aco_ants": 5, "aco_iter": 2}
+}
