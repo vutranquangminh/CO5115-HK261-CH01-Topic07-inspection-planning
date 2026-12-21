@@ -66,6 +66,10 @@ class Mesh:
         f = f[valid]
         cross = cross[valid]
         dbl_area = dbl_area[valid]
+        keep = _coincident_face_mask(f, cross)
+        f = f[keep]
+        cross = cross[keep]
+        dbl_area = dbl_area[keep]
         v, f = _compact_vertices(v, f)
 
         tris = v[f]
@@ -82,6 +86,28 @@ class Mesh:
             bounds=bounds,
             name=name,
         )
+
+
+def _coincident_face_mask(faces: np.ndarray, cross: np.ndarray) -> np.ndarray:
+    """Keep mask that removes faces sharing the same three vertices.
+
+    A pair with opposite orientations is a double-sided membrane inside the solid (``mbs_3k.stl`` has 25):
+    both faces go, because neither is a surface a camera can see and the pair adds zero winding number.
+    Extra copies with the same orientation are dropped so the area is counted once.
+    """
+    keys = np.sort(faces, axis=1)
+    _, inverse, counts = np.unique(keys, axis=0, return_inverse=True, return_counts=True)
+    keep = np.ones(len(faces), dtype=bool)
+    for group in np.flatnonzero(counts > 1):
+        idx = np.flatnonzero(inverse == group)
+        same_as_first = cross[idx] @ cross[idx[0]] > 0.0
+        pos, neg = idx[same_as_first], idx[~same_as_first]
+        paired = min(len(pos), len(neg))
+        keep[pos[:paired]] = False
+        keep[neg[:paired]] = False
+        keep[pos[paired:][1:]] = False
+        keep[neg[paired:][1:]] = False
+    return keep
 
 
 def _compact_vertices(vertices: np.ndarray, faces: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

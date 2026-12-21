@@ -210,7 +210,7 @@ def run_scaling(cfg: dict[str, Any], out_dir: Path) -> dict[str, Any]:
     mbs_mesh = load_mesh("mbs", target_faces=int(sc["fixed_faces_mesh_target"]))
     bvh_mbs = BVH.from_mesh(mbs_mesh)
     for n_v in sc["view_targets"]:
-        cands = generate_candidates(mbs_mesh, int(n_v), seed=0, mode="hybrid", cam=cam, bvh=bvh_mbs)
+        cands = generate_candidates(mbs_mesh, int(n_v), seed=0, mode="hybrid", cam=cam)
         times = []
         last_cnt = {}
         for _ in range(repeats):
@@ -286,7 +286,7 @@ def run_profiling(cfg: dict[str, Any], out_dir: Path) -> dict[str, Any]:
 
     cand_cnt: dict[str, Any] = {}
     t0 = time.perf_counter()
-    cands = generate_candidates(mesh, n_views, seed=0, mode="hybrid", cam=cam, bvh=bvh, counters=cand_cnt)
+    cands = generate_candidates(mesh, n_views, seed=0, mode="hybrid", cam=cam, counters=cand_cnt)
     t_cand = time.perf_counter() - t0
 
     vis_cnt: dict[str, Any] = {}
@@ -372,7 +372,7 @@ def run_ablation(cfg: dict[str, Any], out_dir: Path) -> dict[str, Any]:
                 v_cnt: dict[str, Any] = {}
                 t0 = time.perf_counter()
                 cands = generate_candidates(
-                    mesh, default_v, seed=seed, mode=mode, cam=cam, bvh=bvh, counters=c_cnt
+                    mesh, default_v, seed=seed, mode=mode, cam=cam, counters=c_cnt
                 )
                 vis = visibility_matrix(mesh, cands, cam, method="bvh", bvh=bvh, counters=v_cnt)
                 dt = time.perf_counter() - t0
@@ -407,7 +407,7 @@ def run_ablation(cfg: dict[str, Any], out_dir: Path) -> dict[str, Any]:
                     for seed in range(n_seeds):
                         v_cnt = {}
                         t0 = time.perf_counter()
-                        cands = generate_candidates(mesh, n_v, seed=seed, mode=mode, cam=cam, bvh=bvh)
+                        cands = generate_candidates(mesh, n_v, seed=seed, mode=mode, cam=cam)
                         vis = visibility_matrix(mesh, cands, cam, method="bvh", bvh=bvh, counters=v_cnt)
                         dt = time.perf_counter() - t0
                         k95 = _greedy_cover_count(vis, mesh.areas, tau_cov=0.95)
@@ -530,7 +530,7 @@ def run_simplification(cfg: dict[str, Any], out_dir: Path) -> list[dict[str, Any
 
             covs, k95s, vis_times, nnzs = [], [], [], []
             for seed in range(n_seeds):
-                cands = generate_candidates(mesh_lvl, n_views, seed=seed, mode="hybrid", cam=cam, bvh=bvh)
+                cands = generate_candidates(mesh_lvl, n_views, seed=seed, mode="hybrid", cam=cam)
                 vcnt: dict[str, Any] = {}
                 tv0 = time.perf_counter()
                 vis = visibility_matrix(mesh_lvl, cands, cam, method="bvh", bvh=bvh, counters=vcnt)
@@ -575,7 +575,7 @@ def run_export_cache(cfg: dict[str, Any]) -> list[str]:
         cam = Camera.from_spec(m_spec.get("camera", cfg["camera"]))
         bvh = BVH.from_mesh(mesh)
         for seed in range(int(ec["seeds"])):
-            cands = generate_candidates(mesh, int(ec["n_views"]), seed=seed, mode=ec["mode"], cam=cam, bvh=bvh)
+            cands = generate_candidates(mesh, int(ec["n_views"]), seed=seed, mode=ec["mode"], cam=cam)
             vis = visibility_matrix(mesh, cands, cam, method="bvh", bvh=bvh)
             p = save_visibility_cache(
                 m_spec["name"],

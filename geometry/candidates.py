@@ -7,6 +7,8 @@ Strategies supported by ``generate_candidates(mesh, n, seed, mode)``:
   - ``"uniform"``: sample positions uniformly in the free-space shell around the mesh
     bounding box within sensor range of the surface, reject interior/collision points, and
     orient toward a nearby surface triangle centroid.
+Interior points are found with the generalized winding number (``is_inside_mesh``), which works
+on the open benchmark meshes. Cameras are kept above the ground (``z_min``).
   - ``"hybrid"``: half ``"normal"`` (recesses and concavities) + half ``"uniform"`` (wide
     multi-face coverage).
 """
@@ -23,66 +25,70 @@ from .camera import Camera, direction_to_yaw_pitch
 from .mesh import Mesh
 from .visibility import as_mesh_preserving_faces, visibility_matrix
 
-# Irrational-slope unit rays avoid grazing axis-aligned mesh edges during parity voting.
-_PARITY_DIRS = np.array(
-    [
-        [0.91287093, 0.33899065, 0.22792115],
-        [-0.26490647, 0.90992405, 0.31927542],
-        [0.37139068, -0.28108463, 0.88499049],
-    ],
-    dtype=np.float64,
-)
-_PARITY_DIRS /= np.linalg.norm(_PARITY_DIRS, axis=1, keepdims=True)
+# Cells of the (points x faces) block evaluated at once by the winding number.
+_GWN_BLOCK = 2_000_000
+# Inside means winding number above this (1 inside a closed solid, 0 outside).
+_INSIDE_WINDING = 0.5
 
 
-def _is_watertight(faces: np.ndarray) -> bool:
-    """True when every undirected edge is incident to an even number of triangles."""
-    e01 = faces[:, [0, 1]]
-    e12 = faces[:, [1, 2]]
-    e20 = faces[:, [2, 0]]
-    edges = np.vstack([e01, e12, e20])
-    edges.sort(axis=1)
-    _, counts = np.unique(edges, axis=0, return_counts=True)
-    return bool(np.all(counts % 2 == 0))
+def winding_number(mesh: Any, points: np.ndarray) -> np.ndarray:
+    """Generalized winding number of ``points`` (P, 3) with respect to the mesh (Jacobson et al. 2013).
+
+    Sum over triangles of the signed solid angle seen from the point, divided by 4 pi. It is 1 inside a
+    closed solid with outward normals and 0 outside, and it stays close to those values when the mesh has
+    small holes, which is why it replaces ray parity on the non-watertight benchmark STLs.
+    Cost O(P * F).
+    """
+    m = as_mesh_preserving_faces(mesh)
+    pts = np.atleast_2d(np.asarray(points, dtype=np.float64))[:, :3]
+    tri = m.vertices[m.faces]  # (F, 3, 3)
+    out = np.empty(len(pts), dtype=np.float64)
+    step = max(1, _GWN_BLOCK // len(tri))
+    for s in range(0, len(pts), step):
+        p = pts[s : s + step, None, :]
+        a, b, c = (tri[None, :, k, :] - p for k in range(3))
+        la, lb, lc = (np.linalg.norm(x, axis=-1) for x in (a, b, c))
+        num = np.einsum("pfk,pfk->pf", a, np.cross(b, c))
+        den = (
+            la * lb * lc
+            + np.einsum("pfk,pfk->pf", a, b) * lc
+            + np.einsum("pfk,pfk->pf", b, c) * la
+            + np.einsum("pfk,pfk->pf", c, a) * lb
+        )
+        out[s : s + step] = 2.0 * np.arctan2(num, den).sum(axis=1) / (4.0 * math.pi)
+    return out
 
 
-def is_inside_mesh(mesh: Any, points: np.ndarray, *, bvh: BVH | None = None) -> np.ndarray:
-    """Return bool array (P,): True when world point lies inside the mesh solid.
+def is_inside_mesh(mesh: Any, points: np.ndarray) -> np.ndarray:
+    """Return bool array (P,): True when a world point lies inside the mesh solid.
 
-    Uses majority ray-parity voting across three non-axis-aligned directions via the BVH
-    for watertight meshes, with bounding-box pre-filtering. For open shells (e.g. terrain
-    without a bottom face), falls back to local signed-normal half-space check.
+    A point is inside when its generalized winding number exceeds 0.5. Faces must have outward
+    normals. A thin open sheet (``solarPlant.stl``) has no inside: its winding number stays at or
+    below 0.5 everywhere.
     """
     m = as_mesh_preserving_faces(mesh)
     pts = np.atleast_2d(np.asarray(points, dtype=np.float64))[:, :3]
     inside = np.zeros(len(pts), dtype=bool)
-    if len(pts) == 0:
-        return inside
-
     in_box = np.all((pts >= m.bounds[0] - 1e-9) & (pts <= m.bounds[1] + 1e-9), axis=1)
     cand = np.flatnonzero(in_box)
-    if len(cand) == 0:
-        return inside
-
-    if bvh is None:
-        bvh = BVH.from_mesh(m)
-
-    if _is_watertight(m.faces):
-        votes = np.zeros(len(cand), dtype=np.int64)
-        sub_pts = pts[cand]
-        for ray_dir in _PARITY_DIRS:
-            hits = bvh.count_ray_hits(sub_pts, ray_dir)
-            votes += hits % 2
-        inside[cand] = votes >= 2
-    else:
-        # Open surface shell: reject points that sit behind the nearest face normal within 1 m
-        tree = cKDTree(m.centroids)
-        dists, nearest_f = tree.query(pts[cand])
-        rel = pts[cand] - m.centroids[nearest_f]
-        signed = np.einsum("ij,ij->i", rel, m.normals[nearest_f])
-        inside[cand] = (signed < 0.0) & (dists < 1.0)
-
+    if len(cand):
+        inside[cand] = winding_number(m, pts[cand]) > _INSIDE_WINDING
     return inside
+
+
+def resolve_ground(mesh: Any, z_min: float | str | None, clearance: float) -> float | None:
+    """Lowest allowed camera height. ``"auto"`` is the lowest vertex plus ``clearance``, ``None`` is no ground.
+
+    Lowest vertex is the same ground that ``routing.build_voxels(ground="auto")`` uses, so a camera
+    accepted here is not under the floor of the routing grid.
+    """
+    if z_min is None:
+        return None
+    if isinstance(z_min, str):
+        if z_min != "auto":
+            raise ValueError(f"z_min must be a number, 'auto' or None, got {z_min!r}")
+        return float(as_mesh_preserving_faces(mesh).bounds[0, 2]) + clearance
+    return float(z_min)
 
 
 def _surface_sample_tree(m: Mesh) -> cKDTree:
@@ -103,7 +109,6 @@ def _sample_normal_offset(
     m: Mesh,
     n: int,
     rng: np.random.Generator,
-    bvh: BVH,
     surf_tree: cKDTree,
     d_range: tuple[float, float],
     clearance: float,
@@ -153,7 +158,7 @@ def _sample_normal_offset(
 
         cand_idx = np.flatnonzero(ok)
         if len(cand_idx) > 0:
-            inside = is_inside_mesh(m, pos[cand_idx], bvh=bvh)
+            inside = is_inside_mesh(m, pos[cand_idx])
             counters["rejected_inside"] += int(inside.sum())
             ok[cand_idx[inside]] = False
 
@@ -178,7 +183,6 @@ def _sample_uniform_shell(
     m: Mesh,
     n: int,
     rng: np.random.Generator,
-    bvh: BVH,
     surf_tree: cKDTree,
     centroid_tree: cKDTree,
     d_range: tuple[float, float],
@@ -208,7 +212,7 @@ def _sample_uniform_shell(
 
         cand_idx = np.flatnonzero(ok)
         if len(cand_idx) > 0:
-            inside = is_inside_mesh(m, pos[cand_idx], bvh=bvh)
+            inside = is_inside_mesh(m, pos[cand_idx])
             counters["rejected_inside"] += int(inside.sum())
             ok[cand_idx[inside]] = False
 
@@ -240,11 +244,14 @@ def generate_candidates(
     cam: Any = None,
     d_range: tuple[float, float] | None = None,
     clearance: float = 0.4,
-    z_min: float | None = None,
-    bvh: BVH | None = None,
+    z_min: float | str | None = "auto",
     counters: dict | None = None,
 ) -> np.ndarray:
     """Sample ``n`` collision-free candidate viewpoints ``(n, 5)``: ``[x, y, z, yaw, pitch]``.
+
+    A candidate is outside the solid (winding number), at least ``clearance`` from the surface and at
+    least ``z_min`` high. ``z_min="auto"`` puts the ground at the lowest vertex plus ``clearance``,
+    a number sets it explicitly, ``None`` removes the ground (an object floating in space).
 
     Frozen signature (PLAN.md section 3):
         ``generate_candidates(mesh, n, seed, mode) -> np.ndarray``
@@ -265,27 +272,26 @@ def generate_candidates(
         d_range = (lo_d, hi_d)
 
     eff_clearance = min(clearance, 0.8 * d_range[0])
-    if bvh is None:
-        bvh = BVH.from_mesh(m)
+    z_min = resolve_ground(m, z_min, clearance)
     surf_tree = _surface_sample_tree(m)
     rng = np.random.default_rng(seed)
 
     stats = {"proposals": 0, "rejected_inside": 0}
     if mode_key == "normal":
-        out = _sample_normal_offset(m, n, rng, bvh, surf_tree, d_range, eff_clearance, z_min, stats)
+        out = _sample_normal_offset(m, n, rng, surf_tree, d_range, eff_clearance, z_min, stats)
     elif mode_key == "uniform":
         centroid_tree = cKDTree(m.centroids)
         out = _sample_uniform_shell(
-            m, n, rng, bvh, surf_tree, centroid_tree, d_range, eff_clearance, z_min, stats
+            m, n, rng, surf_tree, centroid_tree, d_range, eff_clearance, z_min, stats
         )
     else:
         n_norm = (n + 1) // 2
         n_unif = n - n_norm
-        part1 = _sample_normal_offset(m, n_norm, rng, bvh, surf_tree, d_range, eff_clearance, z_min, stats)
+        part1 = _sample_normal_offset(m, n_norm, rng, surf_tree, d_range, eff_clearance, z_min, stats)
         centroid_tree = cKDTree(m.centroids)
         part2 = (
             _sample_uniform_shell(
-                m, n_unif, rng, bvh, surf_tree, centroid_tree, d_range, eff_clearance, z_min, stats
+                m, n_unif, rng, surf_tree, centroid_tree, d_range, eff_clearance, z_min, stats
             )
             if n_unif > 0
             else np.zeros((0, 5), dtype=np.float64)
@@ -307,6 +313,7 @@ def make_face_sampler(
     cam: Any = None,
     *,
     clearance: float = 0.3,
+    z_min: float | str | None = "auto",
 ) -> Callable[[int, int, np.random.Generator], np.ndarray]:
     """Build a ``sample_fn(face_idx, n, rng) -> (n, 5)`` compatible with ``bircher.bircher_plan``.
 
@@ -316,6 +323,7 @@ def make_face_sampler(
     camera = Camera.from_spec(cam)
     bvh = BVH.from_mesh(m)
     surf_tree = _surface_sample_tree(m)
+    z_min = resolve_ground(m, z_min, clearance)
     lo_d = max(camera.d_min * 1.15, clearance + 0.1)
     hi_d = camera.d_max * 0.85
     max_cone_rad = math.radians(min(camera.theta_deg * 0.85, 55.0))
@@ -347,9 +355,11 @@ def make_face_sampler(
 
             surf_d, _ = surf_tree.query(pos)
             ok = surf_d >= clearance
+            if z_min is not None:
+                ok &= pos[:, 2] >= z_min
             idx = np.flatnonzero(ok)
             if len(idx) > 0:
-                inside = is_inside_mesh(m, pos[idx], bvh=bvh)
+                inside = is_inside_mesh(m, pos[idx])
                 ok[idx[inside]] = False
 
             idx = np.flatnonzero(ok)

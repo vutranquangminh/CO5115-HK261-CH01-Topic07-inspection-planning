@@ -256,67 +256,6 @@ class BVH:
             counters["ray_tri_tests"] = counters.get("ray_tri_tests", 0) + tri_tests
         return occluded
 
-    def count_ray_hits(self, origins: np.ndarray, direction: np.ndarray) -> np.ndarray:
-        """Count forward ray-mesh intersections from ``origins`` (P, 3) along unit ``direction`` (3,)."""
-        n_pts = len(origins)
-        hits = np.zeros(n_pts, dtype=np.int64)
-        if n_pts == 0:
-            return hits
-
-        d = np.asarray(direction, dtype=np.float64)
-        safe_d = np.where(np.abs(d) > 1e-15, d, np.copysign(1e-15, d))
-        inv_d = 1.0 / safe_d
-
-        t0 = (self.bbox_min[0] - origins) * inv_d
-        t1 = (self.bbox_max[0] - origins) * inv_d
-        tmin = np.maximum(np.minimum(t0, t1).max(axis=1), 1e-8)
-        tmax = np.maximum(t0, t1).min(axis=1)
-        active0 = np.flatnonzero(tmax >= tmin)
-        if len(active0) == 0:
-            return hits
-
-        stack: list[tuple[int, np.ndarray]] = [(0, active0)]
-        while stack:
-            node, idx = stack.pop()
-            cnt = int(self.count[node])
-            if cnt > 0:
-                st = int(self.start[node])
-                v0 = self.v0[st : st + cnt]
-                e1 = self.e1[st : st + cnt]
-                e2 = self.e2[st : st + cnt]
-                # Single direction shared by all rays in idx
-                pvec = np.cross(d[None, :], e2)  # (cnt, 3)
-                det = np.einsum("tk,tk->t", e1, pvec)
-                valid_det = np.abs(det) > _DET_EPS
-                if not np.any(valid_det):
-                    continue
-                inv_det = np.where(valid_det, 1.0 / np.where(valid_det, det, 1.0), 0.0)
-                tvec = origins[idx, None, :] - v0[None, :, :]  # (k, cnt, 3)
-                u = np.einsum("ktd,td->kt", tvec, pvec) * inv_det[None, :]
-                qvec = np.cross(tvec, e1[None, :, :])          # (k, cnt, 3)
-                v_bar = np.einsum("d,ktd->kt", d, qvec) * inv_det[None, :]
-                t_val = np.einsum("td,ktd->kt", e2, qvec) * inv_det[None, :]
-                ok = (
-                    valid_det[None, :]
-                    & (u >= 0.0)
-                    & (v_bar >= 0.0)
-                    & (u + v_bar <= 1.0)
-                    & (t_val > 1e-8)
-                )
-                hits[idx] += ok.sum(axis=1)
-            else:
-                lc, rc = int(self.left[node]), int(self.right[node])
-                ro = origins[idx]
-                for child in (lc, rc):
-                    tc0 = (self.bbox_min[child] - ro) * inv_d
-                    tc1 = (self.bbox_max[child] - ro) * inv_d
-                    t_enter = np.maximum(np.minimum(tc0, tc1).max(axis=1), 1e-8)
-                    t_exit = np.maximum(tc0, tc1).min(axis=1)
-                    keep = t_exit >= t_enter
-                    if np.any(keep):
-                        stack.append((child, idx[keep]))
-        return hits
-
 
 def _moller_trumbore_any(
     origins: np.ndarray,     # (R, 3)

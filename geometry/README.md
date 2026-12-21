@@ -28,6 +28,12 @@ work counts (`rays_cast`, `bvh_node_visits`, `ray_tri_tests`, `proposals`, `reje
 - **Shared cache (`Vis_<mesh>_<seed>.npz`):** written by `save_visibility_cache(...)` in
   standard SciPy CSR `.npz` layout so `scipy.sparse.load_npz` reads `Vis` directly, while
   `load_visibility_cache(...)` also recovers `cands`, `areas`, and JSON metadata.
+- **Inside test and ground:** `is_inside_mesh` uses the generalized winding number (> 0.5 is inside), which works on
+  the benchmark STLs although none of them is watertight. Faces need outward normals. `generate_candidates` keeps
+  cameras above `z_min`; `"auto"` (default) is the lowest vertex plus `clearance`, the same ground as
+  `routing.build_voxels(ground="auto")`. `z_min=None` removes the ground.
+- **Coincident faces:** `load_mesh` drops faces that share the same three vertices (`mbs_3k.stl` has 25 back-to-back pairs,
+  so it loads with 2,449 faces, not 2,499).
 - **Bircher helper:** `make_face_sampler(mesh, cam)` returns `sample_fn(face_idx, n, rng)`
   whose rows are guaranteed to pass all four visibility checks on `face_idx`.
 

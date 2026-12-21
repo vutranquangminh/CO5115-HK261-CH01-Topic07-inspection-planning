@@ -21,7 +21,7 @@ from geometry import (
     visibility_matrix,
 )
 from geometry.camera import direction_to_yaw_pitch, yaw_pitch_to_direction
-from geometry.candidates import is_inside_mesh
+from geometry.candidates import is_inside_mesh, winding_number
 from tests.fixtures.visibility_6x4 import (
     EXPECTED_COVER_6X4,
     make_canonical_box_scene,
@@ -222,21 +222,57 @@ def test_bvh_matches_bruteforce_on_real_stl_mesh():
 
 def test_inside_mesh_detection_on_box():
     mesh = load_mesh("box", target_faces=None)  # [-1, 1]^3
-    bvh = BVH.from_mesh(mesh)
     pts = np.array([
         [0.0, 0.0, 0.0],     # strictly inside
         [0.4, -0.3, 0.2],    # strictly inside
+        [0.99, 0.0, 0.0],    # 1 cm inside the +x face
+        [1.01, 0.0, 0.0],    # 1 cm outside the +x face
         [3.0, 0.0, 0.0],     # outside
         [0.0, -2.5, 1.5],    # outside
     ])
-    inside = is_inside_mesh(mesh, pts, bvh=bvh)
-    assert inside.tolist() == [True, True, False, False]
+    assert is_inside_mesh(mesh, pts).tolist() == [True, True, True, False, False, False]
+    assert np.allclose(winding_number(mesh, pts[:2]), 1.0, atol=1e-9)
+    assert np.allclose(winding_number(mesh, pts[4:]), 0.0, atol=1e-9)
+
+
+def test_inside_mesh_on_bigben_which_is_not_watertight():
+    mesh = load_mesh("data/meshes/BigBen.stl", target_faces=None)
+    assert not _is_closed(mesh.faces)  # the old ray-parity test never ran on this mesh
+    eps = 0.05
+    inward = is_inside_mesh(mesh, mesh.centroids - eps * mesh.normals)
+    outward = is_inside_mesh(mesh, mesh.centroids + eps * mesh.normals)
+    assert inward.mean() >= 0.99
+    assert not outward.any()
+
+
+def test_open_sheet_has_no_inside():
+    # unit square in z = 0 with a normal along +z: no volume, so nothing is inside
+    v = np.array([[0, 0, 0], [4, 0, 0], [4, 4, 0], [0, 4, 0]], dtype=float)
+    f = np.array([[0, 1, 2], [0, 2, 3]])
+    sheet = Mesh.from_indexed(v, f)
+    pts = np.array([[2, 2, 0.5], [2, 2, -0.5], [1, 1, 0.1], [3, 1, -0.1]], dtype=float)
+    assert not is_inside_mesh(sheet, pts).any()
+
+
+def test_coincident_faces_are_removed_when_the_mesh_is_built():
+    box = load_mesh("box", target_faces=None)
+    v, f = box.vertices, box.faces
+    opposite = f[:1][:, ::-1]      # same triangle, reversed: a double-sided membrane
+    same = f[1:2]                  # same triangle, same orientation: a plain duplicate
+    mesh = Mesh.from_indexed(v, np.vstack([f, opposite, same]))
+    assert len(mesh.faces) == len(f) - 1                 # face 0 and its reverse are gone, face 1 kept once
+    assert np.isclose(mesh.areas.sum(), box.areas.sum() - box.areas[0])
+
+
+def _is_closed(faces: np.ndarray) -> bool:
+    edges = np.sort(np.vstack([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]]), axis=1)
+    _, counts = np.unique(edges, axis=0, return_counts=True)
+    return bool(np.all(counts % 2 == 0))
 
 
 @pytest.mark.parametrize("mode", ["normal", "uniform", "hybrid"])
 def test_generate_candidates_deterministic_and_collision_free(mode: str):
     mesh = load_mesh("l_building", target_faces=None)
-    bvh = BVH.from_mesh(mesh)
     c1 = generate_candidates(mesh, 50, seed=99, mode=mode)
     c2 = generate_candidates(mesh, 50, seed=99, mode=mode)
     c3 = generate_candidates(mesh, 50, seed=100, mode=mode)
@@ -248,7 +284,31 @@ def test_generate_candidates_deterministic_and_collision_free(mode: str):
     assert np.all((c1[:, 3] >= -np.pi - 1e-9) & (c1[:, 3] <= np.pi + 1e-9))
     assert np.all((c1[:, 4] >= -0.5 * np.pi - 1e-9) & (c1[:, 4] <= 0.5 * np.pi + 1e-9))
     # None of the generated candidates lie inside the closed mesh
-    assert not np.any(is_inside_mesh(mesh, c1[:, :3], bvh=bvh))
+    assert not np.any(is_inside_mesh(mesh, c1[:, :3]))
+
+
+@pytest.mark.parametrize("name", ["BigBen", "solarPlant", "hoa_hakanaia", "mbs_3k"])
+def test_candidates_on_benchmark_meshes_are_outside_and_above_ground(name: str):
+    mesh = load_mesh(f"data/meshes/{name}.stl", target_faces=None)
+    ground = mesh.bounds[0, 2] + 0.4
+    rejected = 0
+    for seed in range(3):
+        for mode in ("normal", "uniform"):
+            counters: dict = {}
+            c = generate_candidates(mesh, 200, seed=seed, mode=mode, counters=counters)
+            rejected += counters["rejected_inside"]
+            assert len(c) == 200
+            assert np.all(c[:, 2] >= ground - 1e-9)
+            assert not is_inside_mesh(mesh, c[:, :3]).any()
+    if name in ("BigBen", "mbs_3k"):
+        # uniform sampling does land inside these two, so the inside test is really running
+        assert rejected > 0
+
+
+def test_z_min_none_keeps_candidates_below_the_lowest_vertex():
+    mesh = load_mesh("data/meshes/solarPlant.stl", target_faces=None)
+    c = generate_candidates(mesh, 300, seed=0, mode="uniform", z_min=None)
+    assert np.any(c[:, 2] < mesh.bounds[0, 2])
 
 
 def test_face_sampler_for_bircher_sees_target_face():
