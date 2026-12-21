@@ -563,23 +563,27 @@ def test_cone_frustum_and_invalid_inputs_fail_loudly():
         load_mesh("nonexistent_mesh_file.stl", None)
 
 
-def test_study_loglog_and_holm_statistics():
-    from geometry.study import fit_loglog, holm_adjust, paired_wilcoxon_summary
 
-    xs = np.array([100.0, 200.0, 400.0, 800.0, 1600.0])
-    ys = 3.5 * (xs ** 2.0)
-    fit = fit_loglog(xs, ys)
-    assert np.isclose(fit["slope"], 2.0, atol=1e-9)
-    assert np.isclose(fit["r2"], 1.0, atol=1e-9)
 
-    adj = holm_adjust([0.01, 0.04, 0.03, 0.20])
-    # Sorted: 0.01*4=0.04, 0.03*3=0.09, 0.04*2=0.08->max(0.09,0.08)=0.09, 0.20*1=0.20
-    assert np.allclose(adj, [0.04, 0.09, 0.09, 0.20])
 
-    rng = np.random.default_rng(0)
-    a = rng.uniform(95.0, 99.0, size=30)
-    b = a - rng.uniform(5.0, 10.0, size=30)
-    stat = paired_wilcoxon_summary(a, b)
-    assert stat["p_raw"] < 1e-4
-    assert stat["median_diff"] > 5.0
+def test_plateau_density_needs_every_mesh_to_flatten_after_a_doubling():
+    from geometry.study import plateau_density
 
+    flat = {0.1: 0.90, 0.2: 0.99, 0.4: 0.995, 0.8: 0.996}      # +0.5 point from 0.2 to 0.4
+    slow = {0.1: 0.60, 0.2: 0.80, 0.4: 0.95, 0.8: 0.99}        # still gaining 4 points from 0.4 to 0.8
+    assert plateau_density({"a": flat}) == 0.2
+    assert plateau_density({"a": flat, "b": slow}) is None     # b has not flattened at any density
+    assert plateau_density({"a": flat, "b": {0.1: 0.9, 0.2: 0.99, 0.4: 0.995, 0.8: 0.996}}) == 0.2
+    assert plateau_density({"a": {0.1: 0.5, 0.3: 0.9}}) is None   # no density has its double in the grid
+
+
+def test_density_choice_prefers_the_plateau_and_falls_back_to_what_the_ilp_can_prove():
+    from geometry.study import certified_density, choose_density
+
+    proofs = {"a": {0.1: True, 0.2: True, 0.4: True}, "b": {0.1: True, 0.2: True, 0.4: False}}
+    assert certified_density(proofs) == 0.2                       # 0.4 fails on mesh b
+    assert certified_density({"a": {0.1: False}}) is None
+    assert choose_density(plateau=0.1, certified=0.2) == 0.1      # plateau reached and provable
+    assert choose_density(plateau=0.4, certified=0.2) == 0.2      # plateau beyond what the ILP proves
+    assert choose_density(plateau=None, certified=0.2) == 0.2     # no plateau: the provable maximum
+    assert choose_density(plateau=None, certified=None) is None

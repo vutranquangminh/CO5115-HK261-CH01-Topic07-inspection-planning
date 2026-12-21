@@ -43,6 +43,15 @@ work counts (`rays_cast`, `bvh_node_visits`, `ray_tri_tests`, `proposals`, `reje
 
 ```bash
 python -m pytest -q tests/test_geometry.py
+# density sweep: coverable area and set-cover size against candidates per m2 (about 10 minutes)
+python -m geometry.study density --config configs/pipeline.yaml --out results/tv1 --seeds 10
+# scaling, profiling, 30-seed ablation and QEM levels (the ablation reads configs/pipeline.yaml)
 python -m geometry.study all --config configs/geometry_study.json --out results/tv1
-python -m geometry.study export-cache --config configs/geometry_study.json
+# the shared Vis_<mesh>_<seed>.npz of the pipeline config, built by experiments.runner.prepare_instance
+python -m geometry.study export-cache --config configs/pipeline.yaml
 ```
+
+`candidates: {density, n, mode}` in `configs/pipeline.yaml` sizes the candidate set as
+`max(n, ceil(density * surface area))` (`geometry.candidate_count`) and samples it against the voxel grid of the
+same config (`generate_candidates(..., is_free=voxels.is_free)`), so every row of `Vis` is a viewpoint the routing
+stage can use.

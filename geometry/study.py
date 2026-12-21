@@ -24,6 +24,7 @@ import csv
 import json
 import platform
 import pstats
+import subprocess
 import time
 import tracemalloc
 from pathlib import Path
@@ -32,58 +33,19 @@ from typing import Any
 import numpy as np
 import scipy
 import scipy.sparse as sp
-from scipy.stats import wilcoxon
 
 from .bvh import BVH
 from .camera import Camera
 from .candidates import candidate_count, generate_candidates
 from .mesh import Mesh, _make_cylinder, load_mesh, simplify_mesh
 from .visibility import visibility_matrix
+from experiments.scaling import fit_loglog
+from experiments.stats import pairwise_wilcoxon
 
 
 # ---------------------------------------------------------------------------
 # Statistics and log-log regression helpers
 # ---------------------------------------------------------------------------
-
-def fit_loglog(x: np.ndarray, y: np.ndarray) -> dict[str, float]:
-    """Ordinary least-squares fit of log10(y) = intercept + slope * log10(x)."""
-    lx = np.log10(np.asarray(x, dtype=np.float64))
-    ly = np.log10(np.asarray(y, dtype=np.float64))
-    slope, intercept = np.polyfit(lx, ly, 1)
-    pred = intercept + slope * lx
-    ss_res = float(np.sum((ly - pred) ** 2))
-    ss_tot = float(np.sum((ly - ly.mean()) ** 2))
-    r2 = 1.0 - ss_res / ss_tot if ss_tot > 1e-15 else 1.0
-    return {"slope": float(slope), "intercept": float(intercept), "r2": float(r2)}
-
-
-def holm_adjust(p_values: list[float] | np.ndarray) -> list[float]:
-    """Holm-Bonferroni step-down adjusted p-values preserving input order."""
-    p = np.asarray(p_values, dtype=np.float64)
-    m = len(p)
-    if m == 0:
-        return []
-    order = np.argsort(p)
-    adjusted_sorted = np.empty(m, dtype=np.float64)
-    running_max = 0.0
-    for rank, idx in enumerate(order):
-        val = min(1.0, float(p[idx]) * (m - rank))
-        running_max = max(running_max, val)
-        adjusted_sorted[rank] = running_max
-    out = np.empty(m, dtype=np.float64)
-    out[order] = adjusted_sorted
-    return out.tolist()
-
-
-def paired_wilcoxon_summary(a: np.ndarray, b: np.ndarray) -> dict[str, float]:
-    """Two-sided paired Wilcoxon signed-rank test on equal-length seed-paired arrays."""
-    diff = np.asarray(a, dtype=np.float64) - np.asarray(b, dtype=np.float64)
-    med_diff = float(np.median(diff))
-    if np.allclose(diff, 0.0):
-        return {"median_diff": 0.0, "stat": 0.0, "p_raw": 1.0}
-    res = wilcoxon(diff, zero_method="wilcox", alternative="two-sided")
-    return {"median_diff": med_diff, "stat": float(res.statistic), "p_raw": float(res.pvalue)}
-
 
 def median_iqr(values: list[float] | np.ndarray) -> dict[str, float]:
     arr = np.asarray(values, dtype=np.float64)
@@ -91,32 +53,24 @@ def median_iqr(values: list[float] | np.ndarray) -> dict[str, float]:
     return {"median": float(q50), "q1": float(q25), "q3": float(q75), "iqr": float(q75 - q25)}
 
 
-def _greedy_cover_count(vis: sp.csr_matrix, areas: np.ndarray, tau_cov: float = 0.95) -> int:
-    """Area-weighted greedy cover count up to ``tau_cov`` of coverable area (diagnostic metric)."""
-    csr = vis.tocsr()
-    seen_any = np.asarray(csr.sum(axis=1)).ravel() > 0
-    cov_area = float(areas[seen_any].sum())
-    if cov_area <= 0.0:
-        return 0
-    target = tau_cov * cov_area
-    rem = np.where(seen_any, areas, 0.0).copy()
-    covered = 0.0
-    csc = csr.tocsc()
-    chosen = 0
-    while covered + 1e-12 < target:
-        gains = np.asarray(rem @ csc).ravel()
-        best = int(np.argmax(gains))
-        if gains[best] <= 1e-12:
-            break
-        chosen += 1
-        covered += float(gains[best])
-        face_rows = csc.indices[csc.indptr[best] : csc.indptr[best + 1]]
-        rem[face_rows] = 0.0
-    return chosen
+def _greedy_cover_size(vis: sp.csr_matrix, areas: np.ndarray, tau: float) -> int:
+    """Size of the greedy cover of ``tau`` of the coverable area, from the team's ``setcover`` module."""
+    from setcover import set_cover
+
+    return len(set_cover(vis, areas, tau, "greedy"))
+
+
+def _git(*args: str) -> str | None:
+    try:
+        return subprocess.check_output(["git", *args], text=True, stderr=subprocess.DEVNULL).strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 def environment_info() -> dict[str, Any]:
     return {
+        "commit": _git("rev-parse", "HEAD"),
+        "dirty": bool(_git("status", "--porcelain", "--untracked-files=no")),
         "platform": platform.platform(),
         "machine": platform.machine(),
         "processor": platform.processor(),
@@ -349,162 +303,102 @@ def run_profiling(cfg: dict[str, Any], out_dir: Path) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# 3. Ablation: sampling strategy (normal, uniform, hybrid) and |V| (30 seeds)
+# 3. Ablation: sampling strategy (normal, uniform, hybrid), 30 seeds
 # ---------------------------------------------------------------------------
 
+ABLATION_METRICS = ("coverable_pct", "greedy_size")
+
+
 def run_ablation(cfg: dict[str, Any], out_dir: Path) -> dict[str, Any]:
+    """Normal against uniform against hybrid sampling on the benchmark meshes.
+
+    Meshes, camera, voxel feasibility, tau and candidate density come from the pipeline config, so a
+    candidate set here is built exactly as in a pipeline run. Every mode sees the same seeds, and the
+    tests are paired by seed.
+    """
+    from routing import build_voxels
+
     ab = cfg["ablation"]
-    n_seeds = int(ab["seeds"])
+    pipe = _load_config(ab["pipeline_config"])
+    cam, vox, tau = pipe["camera"], pipe["voxels"], pipe["tau"]
+    vox_opts = {k: v for k, v in vox.items() if k not in ("res", "inflate")}
+    cand = pipe["candidates"]
+    n_seeds = int(ab.get("seeds", 30))
     modes: list[str] = list(ab["modes"])
-    v_budgets: list[int] = [int(v) for v in ab["view_counts"]]
-    default_v = int(ab["default_views"])
 
-    run_rows: list[dict[str, Any]] = []
-
-    for m_spec in ab["meshes"]:
-        mesh_name = m_spec["name"]
-        cam = Camera.from_spec(m_spec.get("camera", cfg["camera"]))
+    rows: list[dict[str, Any]] = []
+    for m_spec in pipe["meshes"]:
         mesh = load_mesh(m_spec["path"], target_faces=m_spec.get("target_faces"))
-        bvh = BVH.from_mesh(mesh)
-
-        # Part A: mode comparison at default_v across 30 seeds
+        grid = build_voxels(mesh, vox["res"], vox["inflate"], **vox_opts)
+        n = candidate_count(mesh, cand["density"], floor=cand.get("n", 1))
         for mode in modes:
             for seed in range(n_seeds):
                 c_cnt: dict[str, Any] = {}
                 v_cnt: dict[str, Any] = {}
                 t0 = time.perf_counter()
-                cands = generate_candidates(
-                    mesh, default_v, seed=seed, mode=mode, cam=cam, counters=c_cnt
-                )
-                vis = visibility_matrix(mesh, cands, cam, method="bvh", bvh=bvh, counters=v_cnt)
+                cands = generate_candidates(mesh, n, seed, mode, cam=cam, is_free=grid.is_free, counters=c_cnt)
+                vis = visibility_matrix(mesh, cands, cam, counters=v_cnt)
                 dt = time.perf_counter() - t0
-                k95 = _greedy_cover_count(vis, mesh.areas, tau_cov=0.95)
-                k100 = _greedy_cover_count(vis, mesh.areas, tau_cov=1.0)
-                run_rows.append(
+                rows.append(
                     {
-                        "study": "mode",
-                        "mesh": mesh_name,
+                        "mesh": m_spec["name"],
                         "n_faces": len(mesh.faces),
                         "mode": mode,
-                        "n_views": default_v,
+                        "n_candidates": n,
                         "seed": seed,
                         "coverable_pct": 100.0 * float(v_cnt["coverable_area_fraction"]),
-                        "nnz": int(vis.nnz),
-                        "faces_per_view": float(vis.nnz) / default_v,
-                        "greedy_k95": k95,
-                        "greedy_k100": k100,
+                        "greedy_size": _greedy_cover_size(vis, mesh.areas, tau),
+                        "faces_per_view": float(vis.nnz) / n,
+                        "proposals": int(c_cnt["proposals"]),
                         "acceptance_rate_pct": 100.0 * float(c_cnt["acceptance_rate"]),
                         "rejected_inside": int(c_cnt["rejected_inside"]),
+                        "rejected_infeasible": int(c_cnt["rejected_infeasible"]),
                         "rays_cast": int(v_cnt["rays_cast"]),
                         "time_s": dt,
                     }
                 )
+        print(f"{m_spec['name']}: {len(modes) * n_seeds} runs, n={n}", flush=True)
+    _write_csv(out_dir / "ablation_runs.csv", rows)
 
-        # Part B: |V| sensitivity under hybrid and normal across 30 seeds
-        if m_spec.get("sweep_views", False):
-            for n_v in v_budgets:
-                if n_v == default_v:
-                    continue
-                for mode in ("normal", "hybrid", "uniform"):
-                    for seed in range(n_seeds):
-                        v_cnt = {}
-                        t0 = time.perf_counter()
-                        cands = generate_candidates(mesh, n_v, seed=seed, mode=mode, cam=cam)
-                        vis = visibility_matrix(mesh, cands, cam, method="bvh", bvh=bvh, counters=v_cnt)
-                        dt = time.perf_counter() - t0
-                        k95 = _greedy_cover_count(vis, mesh.areas, tau_cov=0.95)
-                        k100 = _greedy_cover_count(vis, mesh.areas, tau_cov=1.0)
-                        run_rows.append(
-                            {
-                                "study": "views",
-                                "mesh": mesh_name,
-                                "n_faces": len(mesh.faces),
-                                "mode": mode,
-                                "n_views": n_v,
-                                "seed": seed,
-                                "coverable_pct": 100.0 * float(v_cnt["coverable_area_fraction"]),
-                                "nnz": int(vis.nnz),
-                                "faces_per_view": float(vis.nnz) / n_v,
-                                "greedy_k95": k95,
-                                "greedy_k100": k100,
-                                "acceptance_rate_pct": 100.0,
-                                "rejected_inside": 0,
-                                "rays_cast": int(v_cnt["rays_cast"]),
-                                "time_s": dt,
-                            }
-                        )
-
-    _write_csv(out_dir / "ablation_runs.csv", run_rows)
-
-    # Summarise by (mesh, n_views, mode)
-    groups: dict[tuple[str, int, str], list[dict[str, Any]]] = {}
-    for r in run_rows:
-        key = (r["mesh"], int(r["n_views"]), r["mode"])
-        groups.setdefault(key, []).append(r)
-
-    summary_rows: list[dict[str, Any]] = []
-    for (mesh_name, n_v, mode), grp in sorted(groups.items()):
+    summary: list[dict[str, Any]] = []
+    for (mesh_name, mode), grp in _group_by(rows, ("mesh", "mode")).items():
         cov = median_iqr([g["coverable_pct"] for g in grp])
-        k95 = median_iqr([g["greedy_k95"] for g in grp])
-        k100 = median_iqr([g["greedy_k100"] for g in grp])
+        size = median_iqr([g["greedy_size"] for g in grp])
         fpv = median_iqr([g["faces_per_view"] for g in grp])
-        tm = median_iqr([g["time_s"] for g in grp])
-        summary_rows.append(
+        summary.append(
             {
-                "mesh": mesh_name,
-                "n_faces": grp[0]["n_faces"],
-                "n_views": n_v,
-                "mode": mode,
-                "n_seeds": len(grp),
-                "coverable_med": round(cov["median"], 2),
-                "coverable_q1": round(cov["q1"], 2),
+                "mesh": mesh_name, "mode": mode, "n_candidates": grp[0]["n_candidates"], "n_seeds": len(grp),
+                "coverable_med": round(cov["median"], 2), "coverable_q1": round(cov["q1"], 2),
                 "coverable_q3": round(cov["q3"], 2),
-                "greedy_k95_med": round(k95["median"], 2),
-                "greedy_k95_q1": round(k95["q1"], 2),
-                "greedy_k95_q3": round(k95["q3"], 2),
-                "greedy_k100_med": round(k100["median"], 2),
+                "greedy_size_med": round(size["median"], 2), "greedy_size_q1": round(size["q1"], 2),
+                "greedy_size_q3": round(size["q3"], 2),
                 "faces_per_view_med": round(fpv["median"], 2),
-                "time_med_s": round(tm["median"], 4),
+                "acceptance_rate_med_pct": round(float(np.median([g["acceptance_rate_pct"] for g in grp])), 2),
+                "rejected_inside_med": float(np.median([g["rejected_inside"] for g in grp])),
+                "time_med_s": round(float(np.median([g["time_s"] for g in grp])), 4),
             }
         )
-    _write_csv(out_dir / "ablation_summary.csv", summary_rows)
+    _write_csv(out_dir / "ablation_summary.csv", summary)
 
-    # Paired Wilcoxon tests at default_v across meshes with Holm step-down per metric
-    test_rows: list[dict[str, Any]] = []
-    pairs = [("normal", "uniform"), ("hybrid", "uniform"), ("hybrid", "normal")]
-    for metric in ("coverable_pct", "greedy_k95"):
-        raw_ps: list[float] = []
-        pending: list[dict[str, Any]] = []
-        for m_spec in ab["meshes"]:
-            mname = m_spec["name"]
-            for ma, mb in pairs:
-                ga = sorted(groups[(mname, default_v, ma)], key=lambda x: x["seed"])
-                gb = sorted(groups[(mname, default_v, mb)], key=lambda x: x["seed"])
-                va = np.array([x[metric] for x in ga], dtype=np.float64)
-                vb = np.array([x[metric] for x in gb], dtype=np.float64)
-                st = paired_wilcoxon_summary(va, vb)
-                raw_ps.append(st["p_raw"])
-                pending.append(
-                    {
-                        "metric": metric,
-                        "mesh": mname,
-                        "n_views": default_v,
-                        "pair": f"{ma} vs {mb}",
-                        "median_a": round(float(np.median(va)), 3),
-                        "median_b": round(float(np.median(vb)), 3),
-                        "median_diff": round(st["median_diff"], 3),
-                        "wilcoxon_stat": st["stat"],
-                        "p_raw": st["p_raw"],
-                    }
-                )
-        adj_ps = holm_adjust(raw_ps)
-        for row, p_holm in zip(pending, adj_ps):
-            row["p_holm"] = p_holm
-            row["significant_005"] = bool(p_holm < 0.05)
-            test_rows.append(row)
+    # Paired exact Wilcoxon signed-rank (experiments.stats), Holm over the three mode pairs of one mesh and metric
+    tests: list[dict[str, Any]] = []
+    for m_spec in pipe["meshes"]:
+        for metric in ABLATION_METRICS:
+            samples = {
+                mode: {r["seed"]: r[metric] for r in rows if r["mesh"] == m_spec["name"] and r["mode"] == mode}
+                for mode in modes
+            }
+            for t in pairwise_wilcoxon(samples):
+                tests.append({"mesh": m_spec["name"], "metric": metric, **t})
+    _write_csv(out_dir / "ablation_tests.csv", tests)
+    return {"summary": summary, "tests": tests}
 
-    _write_csv(out_dir / "ablation_tests.csv", test_rows)
-    return {"summary": summary_rows, "tests": test_rows}
+
+def _group_by(rows: list[dict[str, Any]], keys: tuple[str, ...]) -> dict[tuple, list[dict[str, Any]]]:
+    groups: dict[tuple, list[dict[str, Any]]] = {}
+    for r in rows:
+        groups.setdefault(tuple(r[k] for k in keys), []).append(r)
+    return groups
 
 
 # ---------------------------------------------------------------------------
@@ -538,7 +432,7 @@ def run_simplification(cfg: dict[str, Any], out_dir: Path) -> list[dict[str, Any
                 vis = visibility_matrix(mesh_lvl, cands, cam, method="bvh", bvh=bvh, counters=vcnt)
                 vis_times.append(time.perf_counter() - tv0)
                 covs.append(100.0 * float(vcnt["coverable_area_fraction"]))
-                k95s.append(_greedy_cover_count(vis, mesh_lvl.areas, tau_cov=0.95))
+                k95s.append(_greedy_cover_size(vis, mesh_lvl.areas, 0.95))
                 nnzs.append(int(vis.nnz))
 
             cov_st = median_iqr(covs)
@@ -589,6 +483,24 @@ def plateau_density(coverable: dict[str, dict[float, float]], gain: float = PLAT
     return None
 
 
+def certified_density(certified: dict[str, dict[float, bool]]) -> float | None:
+    """Largest density at which the ILP proves optimality within the budget on every seed of every mesh.
+
+    ``certified[mesh][density]`` is True when all seeds were solved to optimality. The optimality gap of
+    the report needs those proofs, and the runner drops a run whose ILP is not certified.
+    """
+    grid = sorted(set.intersection(*(set(map(float, per_mesh)) for per_mesh in certified.values())))
+    ok = [rho for rho in grid if all(per_mesh[rho] for per_mesh in certified.values())]
+    return max(ok) if ok else None
+
+
+def choose_density(plateau: float | None, certified: float | None) -> float | None:
+    """The plateau density when it exists and the ILP can certify it, otherwise the largest certifiable one."""
+    if plateau is not None and (certified is None or plateau <= certified):
+        return plateau
+    return certified
+
+
 def run_density(cfg: dict[str, Any], out_dir: Path, densities=DENSITIES, seeds: int = 10) -> dict[str, Any]:
     """Coverable area and set-cover size against candidates per m2, with the voxel feasibility of routing."""
     from routing import build_voxels
@@ -613,7 +525,7 @@ def run_density(cfg: dict[str, Any], out_dir: Path, densities=DENSITIES, seeds: 
                 row = {"mesh": m_spec["name"], "density": rho, "seed": seed, "n": n, "area_m2": area,
                        "coverable": float(mesh.areas[seen].sum() / area),
                        "rejected_infeasible": cnt["rejected_infeasible"], "rejected_inside": cnt["rejected_inside"]}
-                row["greedy_size"] = len(set_cover(vis, mesh.areas, tau, "greedy"))
+                row["greedy_size"] = _greedy_cover_size(vis, mesh.areas, tau)
                 t0 = time.perf_counter()
                 try:
                     ilp: dict[str, Any] = {}
@@ -628,25 +540,30 @@ def run_density(cfg: dict[str, Any], out_dir: Path, densities=DENSITIES, seeds: 
 
     summary: list[dict[str, Any]] = []
     coverable: dict[str, dict[float, float]] = {}
+    certified: dict[str, dict[float, bool]] = {}
     for m_spec in cfg["meshes"]:
         for rho in densities:
             g = [r for r in rows if r["mesh"] == m_spec["name"] and r["density"] == rho]
             cov = median_iqr([r["coverable"] for r in g])
+            optimal = sum(r["ilp_status"] == "optimal" for r in g)
             coverable.setdefault(m_spec["name"], {})[rho] = cov["median"]
-            sizes = [r["greedy_size"] - r["ilp_size"] for r in g if r["ilp_status"] == "optimal"]
+            certified.setdefault(m_spec["name"], {})[rho] = optimal == len(g)
+            gaps = [r["greedy_size"] - r["ilp_size"] for r in g if r["ilp_status"] == "optimal"]
             summary.append({
                 "mesh": m_spec["name"], "density": rho, "n": g[0]["n"], "seeds": len(g),
                 "coverable_median": cov["median"], "coverable_q1": cov["q1"], "coverable_q3": cov["q3"],
                 "greedy_size_median": float(np.median([r["greedy_size"] for r in g])),
                 "ilp_size_median": float(np.nanmedian([r["ilp_size"] for r in g])),
-                "greedy_minus_ilp_median": float(np.median(sizes)) if sizes else float("nan"),
-                "ilp_optimal_runs": sum(r["ilp_status"] == "optimal" for r in g),
+                "greedy_minus_ilp_median": float(np.median(gaps)) if gaps else float("nan"),
+                "ilp_optimal_runs": optimal,
                 "ilp_s_median": float(np.median([r["ilp_s"] for r in g])),
                 "rejected_infeasible_median": float(np.median([r["rejected_infeasible"] for r in g])),
             })
     _write_csv(out_dir / "density_summary.csv", summary)
-    choice = {"plateau_density": plateau_density(coverable), "gain_threshold": PLATEAU_GAIN, "seeds": seeds,
-              "densities": list(densities)}
+    plateau, cert = plateau_density(coverable), certified_density(certified)
+    choice = {"chosen_density": choose_density(plateau, cert), "plateau_density": plateau,
+              "ilp_certified_density": cert, "gain_threshold": PLATEAU_GAIN, "ilp_time_limit_s": limit,
+              "seeds": seeds, "densities": list(densities)}
     (out_dir / "density_choice.json").write_text(json.dumps(choice, indent=2), encoding="utf-8")
     return {"summary": summary, "choice": choice}
 
