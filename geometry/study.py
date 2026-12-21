@@ -11,7 +11,10 @@ Experiments:
      benchmark meshes, with median [Q1; Q3] and paired Wilcoxon signed-rank + Holm tests.
   4. ``simplification``: 6-level QEM decimation study on two real benchmark structures
      (``BigBen.stl`` from Bircher et al. 2016 and ``mbs_3k.stl`` from FC-Planner 2024).
-  5. ``export-cache``: write shared ``data/cache/Vis_<mesh>_<seed>.npz`` archives.
+  5. ``density``: coverable area and set-cover size against candidates per square metre, on the
+     benchmark meshes of ``configs/pipeline.yaml``; picks the density at which more candidates stop helping.
+  6. ``export-cache``: write the shared ``data/cache/Vis_<mesh>_<seed>.npz`` of ``configs/pipeline.yaml``,
+     built by the same ``experiments.runner.prepare_instance`` call the pipeline runner makes.
 """
 from __future__ import annotations
 
@@ -32,9 +35,8 @@ import scipy.sparse as sp
 from scipy.stats import wilcoxon
 
 from .bvh import BVH
-from .cache import save_visibility_cache
 from .camera import Camera
-from .candidates import generate_candidates
+from .candidates import candidate_count, generate_candidates
 from .mesh import Mesh, _make_cylinder, load_mesh, simplify_mesh
 from .visibility import visibility_matrix
 
@@ -564,43 +566,132 @@ def run_simplification(cfg: dict[str, Any], out_dir: Path) -> list[dict[str, Any
 
 
 # ---------------------------------------------------------------------------
-# 5. Export shared Vis_<mesh>_<seed>.npz caches
+# 5. Candidate density: how many candidates per square metre are enough
 # ---------------------------------------------------------------------------
 
-def run_export_cache(cfg: dict[str, Any]) -> list[str]:
-    ec = cfg["export_cache"]
-    written: list[str] = []
-    for m_spec in ec["meshes"]:
+DENSITIES = (0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.6)
+PLATEAU_GAIN = 0.01  # doubling the density must add less than one percentage point of coverable area
+
+
+def plateau_density(coverable: dict[str, dict[float, float]], gain: float = PLATEAU_GAIN) -> float | None:
+    """Smallest density whose doubling adds less than ``gain`` coverable area on every mesh.
+
+    ``coverable[mesh][density]`` is the median coverable fraction. Only densities whose double is also
+    in the grid can be judged. Returns None when no density qualifies.
+    """
+    grid = sorted(set.intersection(*(set(map(float, per_mesh)) for per_mesh in coverable.values())))
+    for rho in grid:
+        twice = min(grid, key=lambda g: abs(g - 2.0 * rho))
+        if abs(twice - 2.0 * rho) > 1e-9:
+            continue
+        if all(per_mesh[twice] - per_mesh[rho] < gain for per_mesh in coverable.values()):
+            return rho
+    return None
+
+
+def run_density(cfg: dict[str, Any], out_dir: Path, densities=DENSITIES, seeds: int = 10) -> dict[str, Any]:
+    """Coverable area and set-cover size against candidates per m2, with the voxel feasibility of routing."""
+    from routing import build_voxels
+    from setcover import set_cover
+
+    cam = cfg["camera"]
+    vox = cfg["voxels"]
+    vox_opts = {k: v for k, v in vox.items() if k not in ("res", "inflate")}
+    mode, tau, limit = cfg["candidates"]["mode"], cfg["tau"], cfg.get("budget_seconds", 10)
+    rows: list[dict[str, Any]] = []
+    for m_spec in cfg["meshes"]:
         mesh = load_mesh(m_spec["path"], target_faces=m_spec.get("target_faces"))
-        cam = Camera.from_spec(m_spec.get("camera", cfg["camera"]))
-        bvh = BVH.from_mesh(mesh)
-        for seed in range(int(ec["seeds"])):
-            cands = generate_candidates(mesh, int(ec["n_views"]), seed=seed, mode=ec["mode"], cam=cam)
-            vis = visibility_matrix(mesh, cands, cam, method="bvh", bvh=bvh)
-            p = save_visibility_cache(
-                m_spec["name"],
-                seed,
-                vis,
-                cands=cands,
-                areas=mesh.areas,
-                meta={"mode": ec["mode"], "n_views": int(ec["n_views"]), "n_faces": len(mesh.faces)},
-            )
-            written.append(str(p))
-    return written
+        area = float(mesh.areas.sum())
+        grid = build_voxels(mesh, vox["res"], vox["inflate"], **vox_opts)
+        for rho in densities:
+            n = candidate_count(mesh, rho, floor=1)
+            for seed in range(seeds):
+                cnt: dict[str, Any] = {}
+                cands = generate_candidates(mesh, n, seed, mode, cam=cam, is_free=grid.is_free, counters=cnt)
+                vis = visibility_matrix(mesh, cands, cam)
+                seen = np.asarray(vis.sum(axis=1)).ravel() > 0
+                row = {"mesh": m_spec["name"], "density": rho, "seed": seed, "n": n, "area_m2": area,
+                       "coverable": float(mesh.areas[seen].sum() / area),
+                       "rejected_infeasible": cnt["rejected_infeasible"], "rejected_inside": cnt["rejected_inside"]}
+                row["greedy_size"] = len(set_cover(vis, mesh.areas, tau, "greedy"))
+                t0 = time.perf_counter()
+                try:
+                    ilp: dict[str, Any] = {}
+                    row["ilp_size"] = len(set_cover(vis, mesh.areas, tau, "ilp", counters=ilp, time_limit=limit))
+                    row["ilp_status"] = ilp.get("ilp_status", "")
+                except RuntimeError:
+                    row["ilp_size"], row["ilp_status"] = float("nan"), "no_solution"
+                row["ilp_s"] = time.perf_counter() - t0
+                rows.append(row)
+            print(f"{m_spec['name']} density {rho}: n={n}", flush=True)
+    _write_csv(out_dir / "density.csv", rows)
+
+    summary: list[dict[str, Any]] = []
+    coverable: dict[str, dict[float, float]] = {}
+    for m_spec in cfg["meshes"]:
+        for rho in densities:
+            g = [r for r in rows if r["mesh"] == m_spec["name"] and r["density"] == rho]
+            cov = median_iqr([r["coverable"] for r in g])
+            coverable.setdefault(m_spec["name"], {})[rho] = cov["median"]
+            sizes = [r["greedy_size"] - r["ilp_size"] for r in g if r["ilp_status"] == "optimal"]
+            summary.append({
+                "mesh": m_spec["name"], "density": rho, "n": g[0]["n"], "seeds": len(g),
+                "coverable_median": cov["median"], "coverable_q1": cov["q1"], "coverable_q3": cov["q3"],
+                "greedy_size_median": float(np.median([r["greedy_size"] for r in g])),
+                "ilp_size_median": float(np.nanmedian([r["ilp_size"] for r in g])),
+                "greedy_minus_ilp_median": float(np.median(sizes)) if sizes else float("nan"),
+                "ilp_optimal_runs": sum(r["ilp_status"] == "optimal" for r in g),
+                "ilp_s_median": float(np.median([r["ilp_s"] for r in g])),
+                "rejected_infeasible_median": float(np.median([r["rejected_infeasible"] for r in g])),
+            })
+    _write_csv(out_dir / "density_summary.csv", summary)
+    choice = {"plateau_density": plateau_density(coverable), "gain_threshold": PLATEAU_GAIN, "seeds": seeds,
+              "densities": list(densities)}
+    (out_dir / "density_choice.json").write_text(json.dumps(choice, indent=2), encoding="utf-8")
+    return {"summary": summary, "choice": choice}
+
+
+# ---------------------------------------------------------------------------
+# 6. Export the shared Vis_<mesh>_<seed>.npz caches of the pipeline config
+# ---------------------------------------------------------------------------
+
+def run_export_cache(cfg: dict[str, Any]) -> int:
+    """Run the runner's own ``prepare_instance`` for every (mesh, seed); it writes the Vis cache."""
+    from experiments.runner import default_stages, prepare_instance
+
+    stages = default_stages()
+    seeds = list(range(cfg["seeds"])) if isinstance(cfg["seeds"], int) else list(cfg["seeds"])
+    count = 0
+    for mesh_cfg in cfg["meshes"]:
+        for seed in seeds:
+            prepare_instance(mesh_cfg, seed, cfg, stages)
+            count += 1
+    return count
+
+
+def _load_config(path: str) -> dict[str, Any]:
+    text = Path(path).read_text(encoding="utf-8")
+    if path.endswith((".yaml", ".yml")):
+        import yaml
+
+        return yaml.safe_load(text)
+    return json.loads(text)
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Run TV1 geometry empirical studies.")
     parser.add_argument(
         "command",
-        choices=["all", "scaling", "profiling", "ablation", "simplification", "export-cache"],
+        choices=["all", "scaling", "profiling", "ablation", "simplification", "density", "export-cache"],
         help="Study stage to run.",
     )
-    parser.add_argument("--config", default="configs/geometry_study.json", help="Path to JSON study config.")
+    parser.add_argument("--config", default="configs/geometry_study.json",
+                        help="JSON study config; density and export-cache take configs/pipeline.yaml.")
+    parser.add_argument("--seeds", type=int, default=10, help="Seeds per density for the density command.")
     parser.add_argument("--out", default=None, help="Output directory (defaults to config['out']).")
     args = parser.parse_args(argv)
 
-    cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
+    cfg = _load_config(args.config)
     out_dir = Path(args.out or cfg.get("out", "results/tv1"))
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "env.json").write_text(
@@ -620,10 +711,11 @@ def main(argv: list[str] | None = None) -> None:
     if args.command in ("all", "simplification"):
         sm = run_simplification(cfg, out_dir)
         print(f"Simplification wrote {len(sm)} rows across benchmark levels.")
+    if args.command == "density":
+        res = run_density(cfg, out_dir, seeds=args.seeds)
+        print("Density choice:", json.dumps(res["choice"]))
     if args.command == "export-cache":
-        paths = run_export_cache(cfg)
-        print(f"Exported {len(paths)} Vis cache archives to data/cache/.")
-
+        print(f"Wrote {run_export_cache(cfg)} Vis cache archives to {cfg['cache_dir']}.")
 
 if __name__ == "__main__":
     main()

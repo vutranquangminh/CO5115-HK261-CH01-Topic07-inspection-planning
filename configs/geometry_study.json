@@ -60,15 +60,5 @@
         "camera": {"fov_h_deg": 90.0, "fov_v_deg": 60.0, "d_min": 1.5, "d_max": 18.0, "theta_deg": 60.0}
       }
     ]
-  },
-  "export_cache": {
-    "seeds": 5,
-    "n_views": 300,
-    "mode": "hybrid",
-    "meshes": [
-      {"name": "l_building", "path": "l_building"},
-      {"name": "u_building", "path": "u_building"},
-      {"name": "big_ben", "path": "data/meshes/BigBen.stl", "camera": {"fov_h_deg": 90.0, "fov_v_deg": 60.0, "d_min": 1.5, "d_max": 18.0, "theta_deg": 60.0}}
-    ]
   }
 }
