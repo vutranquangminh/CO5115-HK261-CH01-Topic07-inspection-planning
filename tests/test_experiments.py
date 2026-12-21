@@ -7,6 +7,7 @@ from scipy.sparse import csr_matrix
 
 from experiments.runner import (
     coverage,
+    default_stages,
     evaluate,
     exclusion_rows,
     prepare_instance,
@@ -259,3 +260,20 @@ def test_unmet_coverable_target_is_excluded():
     rows = run_grid(dict(CFG, seeds=1), dict(STAGES, set_cover=incomplete))
     assert all(row["status"] == "ok" and not row["target_met"] for row in rows)
     assert not summarize_rows(rows) and not significance_rows(rows)
+
+
+def test_density_sizes_candidates_from_the_surface_and_all_of_them_are_free(tmp_path):
+    import yaml
+    from pathlib import Path
+    from geometry import candidate_count, load_mesh
+
+    cfg = yaml.safe_load(Path("configs/pipeline.yaml").read_text())
+    cfg.update(seeds=1, meshes=cfg["meshes"][:1], cache_dir=tmp_path)
+    cfg["candidates"] = {"density": 0.5, "n": 20, "mode": "normal"}
+    mesh_cfg = cfg["meshes"][0]
+    expected = candidate_count(load_mesh(mesh_cfg["path"]), 0.5, floor=20)
+    instance = prepare_instance(mesh_cfg, 0, cfg, default_stages())
+    assert expected > 20
+    assert len(instance.cands) == expected                      # none filtered away afterwards
+    assert instance.counters["candidates"]["rejected"] == 0
+    assert instance.counters["candidates"]["rejected_infeasible"] > 0   # the sampler did the rejecting

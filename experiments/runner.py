@@ -117,10 +117,17 @@ def prepare_instance(mesh_cfg: dict, seed: int, cfg: dict, stages: dict) -> Inst
     if tracemalloc.is_tracing():
         tracemalloc.reset_peak()
     mesh = timed("load", stages["load_mesh"], mesh_cfg["path"], mesh_cfg.get("target_faces"))
-    cands = timed("candidates", stages["generate_candidates"], mesh, cand_cfg["n"], seed, cand_cfg["mode"])
     voxel_opts = {k: v for k, v in vox_cfg.items() if k not in ("res", "inflate")}
     voxels = timed("voxels", stages["build_voxels"], mesh, vox_cfg["res"], vox_cfg["inflate"], **voxel_opts)
     counters["voxels"].update(getattr(voxels, "stats", {}))
+    if "density" in cand_cfg:  # candidates per m2 of surface; "n", when given, is the minimum
+        from geometry import candidate_count
+
+        n = candidate_count(mesh, cand_cfg["density"], floor=cand_cfg.get("n", 1))
+    else:
+        n = cand_cfg["n"]
+    cands = timed("candidates", stages["generate_candidates"], mesh, n, seed, cand_cfg["mode"],
+                  is_free=getattr(voxels, "is_free", None))
     if hasattr(voxels, "is_free"):
         valid = voxels.is_free(cands)
         counters["candidates"]["rejected"] = int((~valid).sum())
