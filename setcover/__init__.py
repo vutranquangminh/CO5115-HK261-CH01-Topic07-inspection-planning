@@ -30,7 +30,8 @@ def set_cover(Vis, areas, tau, method, counters: dict | None = None, prune: bool
     method: greedy (recompute every gain), lazy (heap, same result as greedy), incremental
     (gain updates by column, same result), ilp (exact, HiGHS), lp (LP relaxation, rounded).
     prune: drop redundant viewpoints afterwards (reverse delete); never makes the cover larger.
-    Raises ValueError for a bad tau or method, RuntimeError if the ILP finds no solution in time.
+    The ILP method requires certified optimality. Use solve_ilp for timed incumbents.
+    coverage_global uses all faces. covered_fraction_of_coverable uses visible faces.
     """
     if counters is None:
         counters = {}
@@ -47,10 +48,10 @@ def set_cover(Vis, areas, tau, method, counters: dict | None = None, prune: bool
         counters.update(res.counters)
     elif method == "ilp":
         res = solve_ilp(inst, tau, time_limit=time_limit)
-        if not res.selected:
-            raise RuntimeError(f"ILP returned no solution (status {res.status})")
-        selected = list(res.selected)
         counters.update(ilp_status=res.status, ilp_bound=res.bound)
+        if res.status != "optimal" or not res.selected:
+            raise RuntimeError(f"ILP did not certify an optimum (status {res.status})")
+        selected = list(res.selected)
     elif method == "lp":
         selected, bound = lp_rounding(inst, tau)
         counters.update(lp_bound=bound)
@@ -60,9 +61,15 @@ def set_cover(Vis, areas, tau, method, counters: dict | None = None, prune: bool
     if prune:
         selected, removed = prune_redundant(inst, selected, tau)
         counters["pruned"] = removed
-    counters["k"] = len(selected)
-    counters["coverable_fraction"] = inst.coverable_area() / float(np.sum(areas))
-    counters["covered_fraction_of_coverable"] = inst.covered_area(selected) / inst.coverable_area()
+    if not inst.is_feasible(selected, tau):
+        raise RuntimeError("selected viewpoints fail the original area threshold")
+    covered = inst.covered_area(selected)
+    total = float(inst.area.sum())
+    coverable = inst.coverable_area()
+    counters.update(k=len(selected), coverable_fraction=coverable / total,
+                    covered_fraction_of_coverable=covered / coverable,
+                    coverage_global=covered / total, global_target_feasible=coverable >= tau * total,
+                    global_target_met=covered >= tau * total)
     return selected
 
 

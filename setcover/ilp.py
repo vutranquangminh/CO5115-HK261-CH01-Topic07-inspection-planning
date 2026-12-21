@@ -34,6 +34,7 @@ class ILPResult:
 
 
 def _build(inst: SetCoverInstance, tau: float):
+    inst.target(tau)
     cov = np.flatnonzero(inst.coverable())
     m, nc = inst.m, len(cov)
     a = inst.area[cov]
@@ -59,15 +60,20 @@ def solve(inst: SetCoverInstance, tau: float = 1.0, relax: bool = False,
     res = milp(c, constraints=cons, integrality=integrality, bounds=Bounds(0, 1),
                options={"time_limit": time_limit, "disp": False, "mip_rel_gap": 0.0})
     runtime = time.perf_counter() - t0
+    status = {0: "optimal", 1: "time_limit", 2: "infeasible"}.get(res.status, f"status{res.status}")
+    # An incumbent is an upper bound. Missing dual information cannot certify it.
+    dual = getattr(res, "mip_dual_bound", None)
+    bound = float(dual) if dual is not None and not relax else float("nan")
     if res.x is None:
-        return ILPResult("infeasible" if res.status == 2 else f"status{res.status}",
-                         float("nan"), float("nan"), [], runtime, relax)
+        return ILPResult(status, float("nan"), bound, [], runtime, relax)
     obj = float(res.fun)
+    if status == "optimal":
+        bound = obj
     if relax:
-        return ILPResult("optimal", obj, obj, [], runtime, True)
-    status = "optimal" if res.status == 0 else ("time_limit" if res.status == 1 else f"status{res.status}")
-    bound = float(getattr(res, "mip_dual_bound", obj) or obj)
+        return ILPResult(status, obj, bound, [], runtime, True)
     sel = [int(v) for v in np.flatnonzero(res.x[: inst.m] > 0.5)]
+    if not inst.is_feasible(sel, tau):
+        raise RuntimeError("ILP solution fails the original area threshold")
     return ILPResult(status, float(len(sel)), bound, sel, runtime, False)
 
 
@@ -75,8 +81,8 @@ def solve_ilp(inst, tau=1.0, time_limit=60.0) -> ILPResult:
     return solve(inst, tau, relax=False, time_limit=time_limit)
 
 
-def solve_lp(inst, tau=1.0) -> ILPResult:
-    return solve(inst, tau, relax=True)
+def solve_lp(inst, tau=1.0, time_limit=60.0) -> ILPResult:
+    return solve(inst, tau, relax=True, time_limit=time_limit)
 
 
 def lp_rounding(inst: SetCoverInstance, tau: float = 1.0):
@@ -91,7 +97,7 @@ def lp_rounding(inst: SetCoverInstance, tau: float = 1.0):
     c, cons, nvar, _ = _build(inst, tau)
     res = milp(c, constraints=cons, integrality=np.zeros(nvar), bounds=Bounds(0, 1),
                options={"disp": False})
-    if res.x is None:
+    if res.status != 0 or res.x is None:
         raise RuntimeError(f"LP relaxation failed (status {res.status})")
     x = res.x[: inst.m]
     order = sorted(range(inst.m), key=lambda v: (-x[v], v))

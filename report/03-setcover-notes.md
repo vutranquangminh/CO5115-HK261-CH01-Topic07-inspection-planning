@@ -358,3 +358,72 @@ Profiling (cProfile, lazy greedy, n \= 128.000): vòng lặp Python của greedy
 * Dinur, I., Steurer, D. (2014). Analytical approach to parallel repetition. STOC 2014\.
 * Huangfu, Q., Hall, J. A. J. (2018). Parallelizing the dual revised simplex method. Mathematical Programming Computation, 10(1). (HiGHS)
 * Bircher, A. et al. (2016). Three-dimensional coverage path planning via viewpoint resampling and tour optimization for aerial robots. Autonomous Robots, 40(6).
+
+## Kiểm chứng TV2 trên mesh thật và 10 câu hỏi bảo vệ
+
+Các bảng L và U ở trên dùng hình học mô phỏng để kiểm tra thuật toán. Bảng dưới dùng
+`geometry.generate_candidates` và `geometry.visibility_matrix` trên bốn mesh thật.
+Chạy `python -m setcover.real_study` với `configs/setcover_real.json` từ thư mục gốc.
+Mỗi mesh dùng seed 0–29, 120 ứng viên kiểu normal, FOV 90° × 60°, khoảng cách 1–18 m,
+góc tới tối đa 60°. Không dò tham số trên các seed này. Mỗi phương pháp giải một lần
+trên cùng Vis cho mỗi τ. ILP và LP có giới hạn 10 giây mỗi lần để lấy mốc đối chiếu.
+Không so sánh tốc độ. Môi trường chạy là macOS arm64, Python 3.12.15, NumPy 2.5.5, SciPy 1.18.1.
+
+Các ô ghi trung vị [Q1, Q3]. Tỷ lệ phủ toàn mesh nằm trong [0, 1]. Cột cuối đếm số seed
+có thể đạt τ toàn mesh bằng mọi ứng viên và số seed lazy thực sự đạt ngưỡng này, trong 30 seed.
+Gap = 100 × (k_lazy / k_ILP − 1), tính từng cặp trước khi tổng hợp.
+
+| Mesh | τ trên phần thấy được | Phủ toàn mesh (lazy) | k lazy | k ILP | Cận LP | Gap (%) | Có thể / Đạt |
+|---|---:|---|---|---|---|---|---|
+| BigBen | 0.95 | 0.555 [0.533, 0.571] | 64.500 [62.000, 67.000] | 64.000 [61.250, 66.000] | 63.852 [60.991, 65.959] | 0.000 [0.000, 1.509] | 0 / 0 |
+| BigBen | 1.0 | 0.583 [0.561, 0.599] | 80.000 [77.000, 83.000] | 80.000 [77.000, 83.000] | 80.000 [77.000, 83.000] | 0.000 [0.000, 0.882] | 0 / 0 |
+| solarPlant | 0.95 | 0.899 [0.892, 0.907] | 33.000 [31.250, 35.000] | 32.000 [30.250, 33.000] | 31.159 [29.796, 32.587] | 3.125 [0.000, 5.274] | 12 / 0 |
+| solarPlant | 1.0 | 0.946 [0.939, 0.953] | 44.000 [42.000, 46.000] | 42.000 [40.500, 45.000] | 42.000 [40.250, 44.500] | 2.532 [2.139, 4.940] | 0 / 0 |
+| hoa_hakanaia | 0.95 | 0.948 [0.944, 0.952] | 16.000 [15.250, 16.750] | 15.000 [14.000, 16.000] | 14.558 [13.696, 15.014] | 6.905 [6.250, 13.125] | 30 / 12 |
+| hoa_hakanaia | 1.0 | 0.993 [0.986, 0.999] | 23.000 [22.000, 24.000] | 20.500 [20.000, 22.000] | 20.250 [19.500, 21.125] | 12.077 [6.023, 15.000] | 8 / 8 |
+| mbs_3k | 0.95 | 0.360 [0.350, 0.375] | 68.000 [67.000, 70.000] | 68.000 [67.000, 69.000] | 67.062 [66.430, 68.735] | 0.000 [0.000, 1.434] | 0 / 0 |
+| mbs_3k | 1.0 | 0.378 [0.368, 0.394] | 93.500 [91.250, 96.000] | 93.000 [91.250, 96.000] | 93.000 [91.250, 96.000] | 0.000 [0.000, 0.000] | 0 / 0 |
+
+Cả 240 trường hợp có chứng nhận tối ưu ILP và LP. Với τ = 0,95 trên BigBen,
+19/30 lần lazy dùng đúng số camera tối ưu dù không có seed nào cho phép phủ 95%
+toàn mesh. Trên solarPlant, 12 tập ứng viên cho phép đạt 95% toàn mesh nhưng lazy
+dừng sớm theo mục tiêu cục bộ. Kết quả phụ thuộc mô hình quan sát và tập ứng viên.
+Chưa kiểm tra ở đây tính khả thi của đường bay hay độ đúng vật lý của mesh hở.
+
+Tệp real_summary.csv ghi số cặp hòa và Wilcoxon hai phía theo seed cho k, bỏ hiệu 0,
+hiệu chỉnh Holm trên 8 cặp mesh và τ. Hiệu k_lazy − OPT luôn không âm, thường có
+nhiều giá trị 0 nên giả định đối xứng đáng nghi. Chỉ dùng p để tham khảo. Căn cứ
+đánh giá là gap từng instance và số lần trùng OPT. Không suy rộng sang các cảnh khác.
+
+### Mười câu trả lời ngắn
+
+1. **Vì sao NP-hard?** Với đồ thị bất kỳ, tạo một hàng cho mỗi cạnh và một cột cho mỗi
+   đỉnh, đánh dấu hai đầu mút. Phủ hết các hàng bằng k cột tương đương Vertex Cover
+   kích thước tối đa k khi cho phép chọn tối đa k cột. Phép giảm đa thức áp dụng cho
+   Vis tổng quát, chưa chứng minh mọi ma trận đó đều dựng được bằng camera thật.
+2. **Greedy chọn gì?** Chọn diện tích mới lớn nhất, hòa thì lấy chỉ số nhỏ nhất.
+   Ví dụ sáu mặt bằng nhau, A thấy 1234, B thấy 125, C thấy 346. Greedy chọn A
+   rồi cần cả B và C, còn B và C đã đủ. Test kiểm tra gap 50% ở ví dụ này.
+3. **Vì sao lazy đúng?** Khi diện tích còn thiếu giảm, gain cũ là cận trên.
+   Tính lại phần tử đầu heap rồi so với cận tiếp theo, kể cả thứ tự phá hòa.
+   Mỗi lần lấy ra tốn O(log m) cộng số phần tử trong hàng phải đọc lại.
+4. **H(n) từ đâu?** Khi còn r mặt, một trong OPT tập phủ ít nhất r/OPT mặt.
+   Chia đều chi phí 1 cho các mặt mới, mỗi mặt chịu tối đa OPT/r. Cộng theo
+   thứ tự phủ được OPT × H(n) ≤ OPT × (1 + ln n).
+5. **Áp dụng cho τ = 95% không?** Lập luận trên đòi phủ đủ và chọn theo số mặt.
+   Gọi greedy_lazy với weights="count" và τ = 1 để kiểm tra định lý. Bảng trên
+   chọn theo diện tích, kể cả khi τ = 1, nên chỉ báo gap đo được.
+6. **Viết ILP thế nào?** Min Σxᵥ với xᵥ, y_f nhị phân, y_f ≤ Σᵥ Vis[f,v]xᵥ
+   và Σa_f y_f ≥ τA. A là diện tích hợp các mặt nhìn thấy. Tính coverage từ hợp
+   thực của các cột đã chọn vì y_f có thể bỏ qua mặt đã thấy.
+7. **Nếu yêu cầu phủ toàn mesh?** Gọi c là tỷ lệ diện tích có thể thấy và g là
+   mục tiêu toàn cục. Nếu c < g thì phải bổ sung ứng viên hoặc báo bất khả thi.
+   Nếu c ≥ g > 0, truyền τ = g/c vào solver và kiểm tra lại diện tích toàn cục.
+8. **LP cho cận gì?** Nới biến sang [0,1] làm rộng miền nghiệm của bài toán min.
+   Do đó LP ≤ OPT ≤ k của mọi nghiệm khả thi. Làm tròn phải kiểm tra lại độ phủ.
+9. **Hết giờ thì sao?** Nghiệm khả thi là cận trên. Dùng cận đối ngẫu được trả
+   về làm cận dưới, giữ nguyên 0 nếu có, ghi thiếu nếu không có. Không tính gap
+   theo OPT chưa được chứng nhận. API trả danh sách báo lỗi, solve_ilp giữ trạng thái.
+10. **Cùng k có đồng nghĩa cùng chất lượng?** Chỉ xác nhận cùng giá trị mục tiêu
+    pha 1 trên Vis đó. Hai tập cùng k có thể khác diện tích nhìn thấy, khoảng cách
+    và độ dài tour. Muốn so pha 2 phải lưu chỉ số camera và dùng cùng quy tắc routing.

@@ -170,3 +170,75 @@ def test_set_cover_small_hand_case():
         vis[fs, v] = True
     for method in METHODS:
         assert sorted(set_cover(sp.csr_matrix(vis), np.ones(6), 1.0, method)) == [0, 2]
+
+
+@pytest.mark.parametrize("method", ["greedy", "lazy", "incremental", "lp", "ilp"])
+def test_global_and_coverable_are_distinct(method):
+    from setcover import set_cover
+
+    counts = {}
+    assert set_cover([[1], [0]], [1, 3], 0.95, method, counts) == [0]
+    assert counts["coverable_fraction"] == counts["coverage_global"] == 0.25
+    assert counts["covered_fraction_of_coverable"] == 1
+    assert not counts["global_target_feasible"]
+    assert not counts["global_target_met"]
+
+
+def test_possible_global_target_can_be_missed():
+    from setcover import set_cover
+
+    counts = {}
+    set_cover([[1, 0], [0, 1], [0, 0]], [92, 4, 4], 0.95, "lazy", counts)
+    assert counts["global_target_feasible"] and not counts["global_target_met"]
+    assert counts["coverage_global"] == pytest.approx(0.92)
+
+
+def test_invalid_area_and_empty_visibility():
+    from setcover import set_cover
+
+    for area in (np.nan, np.inf, -1):
+        with pytest.raises(ValueError):
+            set_cover([[1]], [area], 1, "lazy")
+    with pytest.raises(ValueError, match="no coverable"):
+        set_cover([[0]], [1], 1, "ilp")
+
+
+def test_full_cover_includes_small_faces():
+    inst = SetCoverInstance(sp.eye(2), [1, 1e-12])
+    assert not inst.is_feasible([0], 1.0)
+
+
+@pytest.mark.parametrize("dual", [None, 0.0, 0.5])
+def test_interrupted_solves_cannot_certify_optimum(monkeypatch, dual):
+    from types import SimpleNamespace
+    from setcover import set_cover
+    from setcover.real_study import measure
+
+    result = SimpleNamespace(status=1, x=np.ones(1), fun=1, mip_dual_bound=dual)
+    monkeypatch.setattr("setcover.ilp.milp", lambda *args, **kwargs: result)
+    counts = {}
+    with pytest.raises(RuntimeError, match="time_limit"):
+        set_cover([[1]], [1], 1, "ilp", counts)
+    assert counts["ilp_status"] == "time_limit"
+    if dual is None:
+        assert np.isnan(counts["ilp_bound"])
+    else:
+        assert counts["ilp_bound"] == dual
+    row = measure(sp.eye(1), [1], 1, 1)
+    assert row["gap_pct"] is None and np.isnan(row["lp_bound"])
+    with pytest.raises(RuntimeError, match="LP relaxation failed"):
+        set_cover([[1]], [1], 1, "lp")
+    result.x = None
+    assert solve_ilp(SetCoverInstance(sp.eye(1), [1])).status == "time_limit"
+
+
+def test_real_study_gap_uses_same_visibility_and_certified_optimum():
+    from setcover.real_study import measure
+
+    # A wins the first greedy step, but B and C alone cover all six faces.
+    vis = sp.csr_matrix([[1, 1, 0], [1, 1, 0], [1, 0, 1], [1, 0, 1], [0, 1, 0], [0, 0, 1]])
+    row = measure(vis, np.ones(6), 1, 10)
+    assert row["k"] == 3 and row["k_ilp"] == 2
+    assert row["lp_bound"] == pytest.approx(2)
+    assert row["gap_pct"] == pytest.approx(50)
+    assert row["coverage_global"] == row["ilp_global"] == 1

@@ -7,7 +7,7 @@ in the ablation:
 
     naive        recompute every gain each iteration      O(k * nnz)
     incremental  subtract a_f from gain[u] for u in col(f)  O(nnz + k * m)
-    lazy         max-heap of stale gains (submodularity)  O(nnz + P log m)  (P pops)
+    lazy         max-heap of stale gains (submodularity)  O(nnz + m + P log m + E)  (P pops, E entries rescanned)
 
 Gains are kept in integer units (areas quantised to int64) so that every
 variant does exact arithmetic and ties are broken identically.
