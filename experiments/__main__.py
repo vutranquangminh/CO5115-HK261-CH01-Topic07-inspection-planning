@@ -1,5 +1,6 @@
 """``python -m experiments --config configs/<name>.yaml [--stages module:ATTR]``"""
 import argparse
+import csv
 
 from .runner import run_config
 
@@ -12,6 +13,10 @@ def main(argv=None) -> None:
     args = parser.parse_args(argv)
     out = run_config(args.config, args.stages)
     print(f"results written to {out}")
+    with (out / "runs.csv").open() as stream:
+        invalid = sum(r["status"] != "ok" or r["target_met"] != "True" for r in csv.DictReader(stream))
+    if invalid:
+        raise SystemExit(f"{invalid} failed or below-target pipelines, see runs.csv")
 
 
 if __name__ == "__main__":

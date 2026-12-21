@@ -12,7 +12,6 @@ import cProfile
 import csv
 import pstats
 import time
-from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -49,7 +48,7 @@ def viewpoints(mesh, k: int, seed: int, clearance: float = 2.0, spread: float = 
     out = []
     while len(out) < k:
         p = rng.uniform(lo - spread, hi + spread)
-        if np.any(p < lo - clearance) or np.any(p > hi + clearance):
+        if p[2] >= lo[2] + 2 and (np.any(p < lo - clearance) or np.any(p > hi + clearance)):
             out.append(p)
     return np.array(out)
 
@@ -111,21 +110,36 @@ def med_iqr(values) -> str:
     return f"{s['median']:.4g} [{s['q1']:.4g}, {s['q3']:.4g}]"
 
 
+def cube_errors():
+    """Compare a symmetric cube crossing against the continuous edge detour."""
+    cube = trimesh.creation.box(extents=(2., 2., 2.))
+    points = np.array([[-3., 0., 0.], [3., 0., 0.]])
+    optimum = 2 + 2 * np.sqrt(5)
+    rows = []
+    for res in (0.5, 0.25, 0.125):
+        grid = build_voxels(cube, res, 0.)
+        for smooth in (False, True):
+            length = distance_matrix(points, grid, smooth=smooth)[0, 1]
+            rows.append(dict(res=res, smooth=smooth, length=length,
+                             error_pct=100 * (length / optimum - 1)))
+    return rows
+
+
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", default="results/routing_study")
     parser.add_argument("--seeds", type=int, default=30)
-    parser.add_argument("--workers", type=int, default=None)
     args = parser.parse_args(argv)
     out = Path(args.out)
 
+    write_csv(out / "cube_errors.csv", cube_errors())
     scaling_jobs = [(k, seed, 0.5, m, True) for k in (10, 20, 40, 80) for seed in range(3) for m in ("astar", "dijkstra")]
     ablation_jobs = [(30, seed, 0.5, m, s) for seed in range(args.seeds) for m, s in CONFIGS]
     res_jobs = [(30, seed, res, "astar", True) for seed in range(10) for res in (1.0, 0.5, 0.25)]
-    with ProcessPoolExecutor(max_workers=args.workers) as pool:
-        scaling = list(pool.map(measure, scaling_jobs))
-        ablation = list(pool.map(measure, ablation_jobs))
-        resolution = list(pool.map(measure, res_jobs))
+    # Run timing measurements sequentially to avoid contention between jobs.
+    scaling = list(map(measure, scaling_jobs))
+    ablation = list(map(measure, ablation_jobs))
+    resolution = list(map(measure, res_jobs))
     write_csv(out / "scaling_k.csv", scaling)
     write_csv(out / "ablation.csv", ablation)
     write_csv(out / "resolution.csv", resolution)
@@ -151,7 +165,7 @@ def main(argv=None) -> None:
               f"closure_updates={med_iqr([r['closure_updates'] for r in rows])} searched={med_iqr([r['searched_pairs'] for r in rows])}")
     tests = []
     for metric in ("mean_distance", "time_s"):
-        for test in pairwise_wilcoxon({name: [r[metric] for r in rows] for name, rows in by_config.items()}):
+        for test in pairwise_wilcoxon({name: {r["seed"]: r[metric] for r in rows} for name, rows in by_config.items()}):
             tests.append({"metric": metric, **test})
             print(f"{metric:14s} {test['a']:16s} vs {test['b']:16s} median_diff={test['median_diff']:9.4g} "
                   f"p={test['p']:.2e} p_holm={test['p_holm']:.2e} significant={test['significant']}")

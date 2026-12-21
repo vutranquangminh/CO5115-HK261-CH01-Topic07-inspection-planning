@@ -17,6 +17,9 @@ import importlib
 import inspect
 import json
 import platform
+import subprocess
+import os
+from importlib.metadata import version
 import time
 import tracemalloc
 from dataclasses import dataclass, field
@@ -63,7 +66,8 @@ def _call(fn, *args, **optional):
     """
     params = inspect.signature(fn).parameters
     counters: dict = {}
-    kwargs = {k: v for k, v in optional.items() if k in params}
+    variadic = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    kwargs = {k: v for k, v in optional.items() if variadic or k in params}
     if "counters" in params:
         kwargs["counters"] = counters
     return fn(*args, **kwargs), counters
@@ -103,8 +107,20 @@ def prepare_instance(mesh_cfg: dict, seed: int, cfg: dict, stages: dict) -> Inst
         tracemalloc.reset_peak()
     mesh = timed("load", stages["load_mesh"], mesh_cfg["path"], mesh_cfg.get("target_faces"))
     cands = timed("candidates", stages["generate_candidates"], mesh, cand_cfg["n"], seed, cand_cfg["mode"])
+    voxel_opts = {k: v for k, v in vox_cfg.items() if k not in ("res", "inflate")}
+    voxels = timed("voxels", stages["build_voxels"], mesh, vox_cfg["res"], vox_cfg["inflate"], **voxel_opts)
+    counters["voxels"].update(getattr(voxels, "stats", {}))
+    if hasattr(voxels, "is_free"):
+        valid = voxels.is_free(cands)
+        counters["candidates"]["rejected"] = int((~valid).sum())
+        cands = np.asarray(cands)[valid]
+        if not len(cands):
+            raise ValueError("no free viewpoints")
     vis = timed("visibility", stages["visibility_matrix"], mesh, cands, cfg["camera"])
-    voxels = timed("voxels", stages["build_voxels"], mesh, vox_cfg["res"], vox_cfg["inflate"])
+    if cfg.get("cache_dir"):
+        from geometry import save_visibility_cache
+        save_visibility_cache(mesh_cfg["name"], seed, vis, cands=cands, areas=mesh.areas,
+                              cache_dir=cfg["cache_dir"])
     peak = tracemalloc.get_traced_memory()[1] if tracemalloc.is_tracing() else 0
     return Instance(
         mesh_name=mesh_cfg["name"], seed=seed, mesh=mesh, cands=np.asarray(cands), vis=vis,
@@ -132,7 +148,7 @@ def tour_length(D: np.ndarray, tour) -> float:
 
 
 def evaluate(instance: Instance, setcover_method: str, tsp_method: str, tau: float, stages: dict,
-             distance_options: dict | None = None) -> dict:
+             distance_options: dict | None = None, *, pipeline=None, budget=None, cache_dir=None) -> dict:
     """Run one pipeline on a prepared instance.
 
     Returns coverage, n_viewpoints, tour_length, time_per_phase, peak_mem (bytes, 0 when
@@ -146,14 +162,31 @@ def evaluate(instance: Instance, setcover_method: str, tsp_method: str, tau: flo
     times = dict(instance.times)
     counters = {phase: dict(c) for phase, c in instance.counters.items()}
 
-    cover_key = (setcover_method, tau)
+    pipeline = pipeline or {}
+    cover_opts = dict(pipeline.get("setcover_options", {}))
+    tsp_opts = dict(pipeline.get("tsp_options", {}))
+    if "seed" in inspect.signature(stages["set_cover"]).parameters:
+        cover_opts["seed"] = instance.seed
+    if "seed" in inspect.signature(stages["solve_tour"]).parameters:
+        tsp_opts["seed"] = instance.seed
+    if tsp_method == "lkh":
+        # LKH interprets zero as a request for a random seed.
+        tsp_opts["seed"] = instance.seed + 1
+    if budget is not None:
+        if setcover_method == "ilp":
+            cover_opts["time_limit"] = budget
+        if tsp_method == "lkh":
+            tsp_opts["time_limit"] = budget
+    cover_key = (setcover_method, tau, json.dumps(cover_opts, sort_keys=True))
     if cover_key not in instance.cover_cache:
         start = time.perf_counter()
-        selected, counted = _call(stages["set_cover"], instance.vis, instance.areas, tau, setcover_method)
+        selected, counted = _call(stages["set_cover"], instance.vis, instance.areas, tau, setcover_method, **cover_opts)
         instance.cover_cache[cover_key] = ([int(v) for v in selected], time.perf_counter() - start, counted)
     selected, times["setcover"], counters["setcover"] = instance.cover_cache[cover_key]
 
-    key = tuple(selected)
+    if counters["setcover"].get("ilp_status", "optimal") != "optimal":
+        raise RuntimeError("ILP did not certify optimality")
+    key = (tuple(selected), json.dumps(distance_options, sort_keys=True))
     if key not in instance.distance_cache:
         start = time.perf_counter()
         D, counted = _call(stages["distance_matrix"], instance.cands[selected, :3], instance.voxels,
@@ -161,10 +194,21 @@ def evaluate(instance: Instance, setcover_method: str, tsp_method: str, tau: flo
         instance.distance_cache[key] = (np.asarray(D), time.perf_counter() - start, counted)
     D, times["distance"], counters["distance"] = instance.distance_cache[key]
 
+    if counters["distance"].get("n_snapped", 0):
+        raise ValueError("visibility invalid after snapping")
+    if cache_dir:
+        from routing import save_distance_matrix
+        path = save_distance_matrix(D, instance.mesh_name, instance.seed, Path(cache_dir) / pipeline["name"])
+        np.save(path.with_suffix(".indices.npy"), selected)
+
     start = time.perf_counter()
-    tour, counters["tsp"] = _call(stages["solve_tour"], D, tsp_method, start=0)
+    tour, counters["tsp"] = _call(stages["solve_tour"], D, tsp_method, start=0, **tsp_opts)
     times["tsp"] = time.perf_counter() - start
 
+    if budget is not None and max(times["setcover"], times["tsp"]) > budget:
+        raise TimeoutError("solver exceeded per-stage wall-clock budget")
+    if "seed" in tsp_opts:
+        counters["tsp"]["seed"] = tsp_opts["seed"]
     peak = max(instance.peak_mem, tracemalloc.get_traced_memory()[1]) if tracing else 0
     return {
         "coverage": coverage(instance.vis, instance.areas, selected),
@@ -204,10 +248,23 @@ def run_grid(cfg: dict, stages: dict | None = None, log=print) -> list[dict]:
         for mesh_cfg in cfg["meshes"]:
             for seed in seeds:
                 instance = prepare_instance(mesh_cfg, seed, cfg, stages)
+                coverable = coverage(instance.vis, instance.areas, range(len(instance.cands)))
                 for pipeline in cfg["pipelines"]:
-                    result = evaluate(instance, pipeline["setcover"], pipeline["tsp"], tau, stages,
-                                      cfg.get("distance"))
-                    rows.append(_flatten(mesh_cfg["name"], seed, pipeline, tau, result))
+                    try:
+                        result = evaluate(instance, pipeline["setcover"], pipeline["tsp"], tau, stages,
+                                          cfg.get("distance"), pipeline=pipeline, budget=cfg.get("budget_seconds"),
+                                          cache_dir=cfg.get("cache_dir"))
+                        row = _flatten(mesh_cfg["name"], seed, pipeline, tau, result)
+                        fraction = row["coverage"] / coverable if coverable else 0.
+                        row.update(coverable_fraction=coverable, coverage_of_coverable=fraction,
+                                   target_met=fraction + 1e-9 >= tau, status="ok")
+                        if not row["target_met"]:
+                            log(f"{row['pipeline']} missed coverage target on {row['mesh']} seed {seed}")
+                    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as exc:
+                        row = dict(mesh=mesh_cfg["name"], seed=seed, pipeline=pipeline["name"],
+                                   status="failed", error=str(exc))
+                        log(f"{row['pipeline']} failed: {exc}")
+                    rows.append(row)
                 log(f"{mesh_cfg['name']} seed {seed}: {len(cfg['pipelines'])} pipelines done")
     finally:
         if measure_memory:
@@ -219,7 +276,8 @@ def summarize_rows(rows: list[dict]) -> list[dict]:
     """Median, IQR, mean and CI per (mesh, pipeline, metric)."""
     groups: dict = {}
     for row in rows:
-        groups.setdefault((row["mesh"], row["pipeline"]), []).append(row)
+        if row.get("target_met", True) and row.get("status", "ok") == "ok":
+            groups.setdefault((row["mesh"], row["pipeline"]), []).append(row)
     out = []
     for (mesh, pipeline), group in groups.items():
         for metric in SUMMARY_METRICS:
@@ -232,25 +290,56 @@ def significance_rows(rows: list[dict], alpha: float = 0.05) -> list[dict]:
     """Pairwise Wilcoxon signed-rank tests between pipelines, paired by seed, Holm per family."""
     out = []
     for mesh in dict.fromkeys(r["mesh"] for r in rows):
-        on_mesh = [r for r in rows if r["mesh"] == mesh]
+        on_mesh = [r for r in rows if r["mesh"] == mesh and r.get("status", "ok") == "ok"
+                   and r.get("target_met", True)]
         for metric in TEST_METRICS:
             samples: dict = {}
             for row in sorted(on_mesh, key=lambda r: r["seed"]):
-                samples.setdefault(row["pipeline"], []).append(row[metric])
+                by_seed = samples.setdefault(row["pipeline"], {})
+                if row["seed"] in by_seed:
+                    raise ValueError("duplicate seed for mesh and pipeline")
+                by_seed[row["seed"]] = row[metric]
             for test in pairwise_wilcoxon(samples, alpha):
                 out.append({"mesh": mesh, "metric": metric, **test})
     return out
 
 
 
+def peak_rss() -> dict:
+    """Process lifetime high-water marks, independent of Python allocation tracing."""
+    try:
+        import resource
+    except ImportError:
+        return {}
+    scale = 1 if platform.system() == "Darwin" else 1024
+    return {name: resource.getrusage(who).ru_maxrss * scale
+            for name, who in (("runner_peak_rss_bytes", resource.RUSAGE_SELF),
+                              ("children_peak_rss_bytes", resource.RUSAGE_CHILDREN))}
+
+
 def environment_info() -> dict:
     """Hardware and library versions, recorded next to every result table."""
     import scipy
 
+    def command(*args):
+        try:
+            return subprocess.check_output(args, text=True, stderr=subprocess.DEVNULL).strip()
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    try:
+        ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    except (AttributeError, ValueError, OSError):
+        ram = command("sysctl", "-n", "hw.memsize")
+
     return {
         "platform": platform.platform(),
         "machine": platform.machine(),
-        "processor": platform.processor(),
+        "processor": command("sysctl", "-n", "machdep.cpu.brand_string") or platform.processor(),
+        "ram_bytes": ram, "cpu_count": os.cpu_count(),
+        "commit": command("git", "rev-parse", "HEAD"),
+        "dirty": bool(command("git", "status", "--porcelain")),
+        "packages": {name: version(name) for name in ("trimesh", "PyYAML", "networkx", "matplotlib")},
         "python": platform.python_version(),
         "numpy": np.__version__,
         "scipy": scipy.__version__,
@@ -272,11 +361,12 @@ def run_config(config_path: str, stages_spec: str | None = None) -> Path:
 
     cfg = yaml.safe_load(Path(config_path).read_text())
     out = Path(cfg.get("out", "results/run"))
+    env = environment_info()
     rows = run_grid(cfg, load_stages(stages_spec))
+    env.update(peak_rss())
     write_csv(out / "runs.csv", rows)
     write_csv(out / "summary.csv", summarize_rows(rows))
     tests = significance_rows(rows, cfg.get("alpha", 0.05))
-    if tests:
-        write_csv(out / "tests.csv", tests)
-    (out / "env.json").write_text(json.dumps({**environment_info(), "config": cfg}, indent=2))
+    write_csv(out / "tests.csv", tests)
+    (out / "env.json").write_text(json.dumps({**env, "config": cfg}, indent=2))
     return out

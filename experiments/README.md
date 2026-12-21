@@ -51,3 +51,30 @@ Notes:
 - `measure_memory: true` records peak memory with tracemalloc. It slows Python code, so take timings from a run with
   it off.
 - With 5 paired runs the smallest two-sided Wilcoxon p-value is 0.0625; significance needs more seeds.
+
+## Integrated study
+
+Run `make pipeline` after the [LKH setup](../README.md). The runner first removes
+blocked candidates, then builds Vis and uses the area visible from the remaining
+candidates as the denominator of `tau`. See the [data contract](../docs/03-pipeline-and-data.md).
+The grid in this configuration uses 2 m cells for tractable all-pairs searches.
+The 0.4 m radius warning is expected. Finer resolutions are a separate sensitivity study.
+
+- `setcover_options` and `tsp_options` are per pipeline. LKH receives seed + 1
+  because zero requests an unseeded run. The same seed is used across cover methods.
+  Greedy and NN + 2-opt are deterministic. The 10 s budget applies independently
+  to each solver. ILP and LKH receive native time limits. The runner also checks
+  elapsed time after return for all four methods. This check cannot interrupt a hung solver.
+- A failed solver leaves an error row. Nonoptimal ILP, failed and below-target runs
+  are excluded from comparisons. The CLI exits unsuccessfully after writing tables
+  if any rows are invalid. Check run counts before quoting results.
+- Tests join by mesh and seed. `n_pairs` counts shared seeds and `n` excludes zero
+  differences. For up to 100 nonzero differences, the two-sided signed-rank test
+  uses exact sign enumeration by subset-sum counts on doubled midranks.
+  Larger samples use the asymptotic approximation. Holm families are per mesh and metric.
+- `cache_dir` enables Vis export and per-pipeline distance files with selected
+  column indices. Files are overwritten on rerun. Use a separate directory per study.
+- `peak_mem_mb` measures traced Python allocations only. Zero means tracing was off.
+  On Unix, `env.json` also records process-wide maximum RSS in bytes for the runner
+  (including native libraries) and child processes separately. These high-water
+  marks cannot be summed or attributed to an individual phase.

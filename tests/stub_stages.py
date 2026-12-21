@@ -42,7 +42,7 @@ def set_cover(Vis, areas, tau, method, counters=None):
     dense = np.asarray(Vis.todense()).astype(bool)
     covered = np.zeros(dense.shape[0], dtype=bool)
     selected = []
-    while areas[covered].sum() < tau * areas.sum():
+    while areas[covered].sum() < tau * areas[dense.any(axis=1)].sum():
         gain = (dense & ~covered[:, None]).T @ areas
         best = int(gain.argmax())
         if gain[best] <= 0:

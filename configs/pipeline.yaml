@@ -1,0 +1,21 @@
+out: results/pipeline
+cache_dir: data/cache
+seeds: 30
+tau: 0.95
+alpha: 0.05
+budget_seconds: 10
+measure_memory: false
+candidates: {n: 150, mode: normal}
+camera: {fov_h_deg: 90, fov_v_deg: 60, d_min: 1, d_max: 12, theta_deg: 60}
+voxels: {res: 2.0, inflate: 0.4, ground: auto, conservative: false}
+distance: {method: astar, smooth: true}
+meshes:
+  - {name: hoa_hakanaia, path: data/meshes/hoa_hakanaia.stl}
+  - {name: BigBen, path: data/meshes/BigBen.stl}
+  - {name: solarPlant, path: data/meshes/solarPlant.stl}
+  - {name: mbs_3k, path: data/meshes/mbs_3k.stl}
+pipelines:
+  - {name: greedy+2opt, setcover: greedy, tsp: 2opt, tsp_options: &opt {init: nn, max_rounds: 10000}}
+  - {name: greedy+lkh, setcover: greedy, tsp: lkh, tsp_options: &lkh {runs: 1, max_trials: 100}}
+  - {name: ilp+2opt, setcover: ilp, tsp: 2opt, tsp_options: *opt}
+  - {name: ilp+lkh, setcover: ilp, tsp: lkh, tsp_options: *lkh}

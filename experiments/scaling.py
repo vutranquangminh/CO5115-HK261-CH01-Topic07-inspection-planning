@@ -11,7 +11,6 @@ from pathlib import Path
 
 import numpy as np
 
-# Categorical order and inks of the validated default palette (light surface).
 SERIES_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
 SERIES_MARKERS = ["o", "s", "^", "D", "v", "P", "X", "*"]
 INK, INK_SECONDARY, GRID = "#191919", "#666666", "#e5e5e5"
@@ -73,23 +72,23 @@ def plot_loglog(series: dict, path, *, xlabel: str, ylabel: str, title: str, ref
     return fits
 
 
-def routing_scaling(resolutions=(1.0, 0.8, 0.6, 0.5, 0.4), k: int = 12, seed: int = 0, repeats: int = 3) -> list[dict]:
+def routing_scaling(resolutions=(2.0, 1.0, 0.5, 0.4, 0.25), k: int = 12, seed: int = 0, repeats: int = 3) -> list[dict]:
     """Time and node counts of the grid searches as the grid is refined.
 
     Uses the exact grid mode (``smooth=False``) so every pair is searched and the counts
     depend only on the grid, not on sight shortcuts. Reports the median of ``repeats``.
     """
-    import trimesh
-
-    from routing import build_voxels, distance_matrix
-
-    mesh = trimesh.creation.box(extents=(8.0, 6.0, 5.0))
+    from routing import VoxelGrid, distance_matrix
     rng = np.random.default_rng(seed)
     directions = rng.normal(size=(k, 3))
     points = 9.0 * directions / np.linalg.norm(directions, axis=1, keepdims=True)
     rows = []
     for res in resolutions:
-        grid = build_voxels(mesh, res, inflate=0.5).expanded_to(points)
+        # Keep the same 20 m domain and 8 m cube at every resolution.
+        axis = -10 + (np.arange(round(20 / res)) + 0.5) * res
+        inside = np.abs(axis) < 4
+        blocked = inside[:, None, None] & inside[None, :, None] & inside[None, None, :]
+        grid = VoxelGrid(np.full(3, -10.), res, blocked)
         for method in ("dijkstra", "astar"):
             times, counters = [], {}
             for _ in range(repeats):

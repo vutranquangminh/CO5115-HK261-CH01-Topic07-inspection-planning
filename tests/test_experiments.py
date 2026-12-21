@@ -103,7 +103,9 @@ def test_evaluate_returns_the_agreed_fields():
     instance = prepare_instance(CFG["meshes"][0], 0, CFG, STAGES)
     result = evaluate(instance, "greedy", "nn", CFG["tau"], STAGES)
     assert set(result) == {"coverage", "n_viewpoints", "tour_length", "time_per_phase", "peak_mem", "counters"}
-    assert result["coverage"] >= CFG["tau"]
+    coverable = coverage(instance.vis, instance.areas, range(len(instance.cands)))
+    assert 0 < coverable < CFG["tau"]  # the underside is unreachable from above ground
+    assert CFG["tau"] <= result["coverage"] / coverable <= 1
     assert result["n_viewpoints"] >= 2 and result["tour_length"] > 0
     assert set(result["time_per_phase"]) == {"load", "candidates", "visibility", "voxels", "setcover", "distance", "tsp"}
     assert result["counters"]["distance"]["los_checks"] > 0  # routing counters are collected
@@ -145,3 +147,78 @@ def test_run_config_writes_tables(tmp_path):
     assert len(runs) == 4 and {r["seed"] for r in runs} == {"3", "4"}
     assert (out / "summary.csv").exists() and (out / "tests.csv").exists()
     assert json.loads((out / "env.json").read_text())["config"]["tau"] == 0.9
+
+
+def test_exact_signed_rank_with_zeros_and_small_differences():
+    x = np.r_[np.ones(5), np.zeros(25)]
+    row, = pairwise_wilcoxon({"a": x, "b": np.zeros(30)})
+    assert row["n"] == 5 and row["n_pairs"] == 30
+    assert row["p"] == 0.0625
+    assert wilcoxon_signed_rank(np.full(30, 1000.), np.full(30, 1000.005))[1] == 2**-29
+
+
+def test_pairing_on_shared_seed_only():
+    rows = [dict(mesh="m", pipeline=p, seed=s, tour_length=x, n_viewpoints=x)
+            for p, s, x in [("A", 0, 1), ("A", 1, 7), ("B", 1, 5), ("B", 2, 9)]]
+    assert all(t["n_pairs"] == 1 and t["median_diff"] == 2 for t in significance_rows(rows))
+    with pytest.raises(ValueError, match="duplicate"):
+        significance_rows(rows + rows[:1])
+
+
+def test_solver_options_and_failure_isolation():
+    calls = []
+
+    def solve(D, method, **kw):
+        calls.append(kw)
+        if method == "lkh":
+            raise FileNotFoundError("missing LKH")
+        return list(range(len(D)))
+
+    pipelines = [dict(name="a", setcover="greedy", tsp="lkh", tsp_options={"runs": 2}),
+                 CFG["pipelines"][0]]
+    failed, ok = run_grid(dict(CFG, seeds=[4], pipelines=pipelines, budget_seconds=10),
+                          dict(STAGES, solve_tour=solve))
+    assert calls[0]["seed"] == 5 and calls[0]["time_limit"] == 10 and calls[0]["runs"] == 2
+    assert failed["status"] == "failed" and ok["status"] == "ok"
+    assert all(s["pipeline"] == ok["pipeline"] for s in summarize_rows([failed, ok]))
+
+
+def test_real_pipeline_filters_and_caches(tmp_path):
+    import yaml
+    from pathlib import Path
+
+    cfg = yaml.safe_load(Path("configs/pipeline.yaml").read_text())
+    cfg.update(seeds=1, meshes=cfg["meshes"][:1], pipelines=cfg["pipelines"][:1], cache_dir=tmp_path)
+    row, = run_grid(cfg)
+    assert row["status"] == "ok" and row["target_met"]
+    assert row["cnt_distance_n_snapped"] == 0
+    assert row["coverage"] <= row["coverage_of_coverable"] <= 1 + 1e-10
+    path = tmp_path / row["pipeline"] / "D_hoa_hakanaia_0.npy"
+    idx = np.load(path.with_suffix(".indices.npy"))
+    assert np.load(path).shape == (len(idx), len(idx))
+    with np.load(tmp_path / "Vis_hoa_hakanaia_0.npz") as vis:
+        assert len(vis["cands"]) + row["cnt_candidates_rejected"] == cfg["candidates"]["n"]
+        assert max(idx) < len(vis["cands"])
+
+
+def test_budget_and_set_cover_options():
+    options = {}
+
+    def cover(vis, areas, tau, method, seed, time_limit, **kw):
+        options.update(seed=seed, time_limit=time_limit, **kw)
+        return STAGES["set_cover"](vis, areas, tau, method)
+
+    pipeline = dict(name="a", setcover="ilp", tsp="nn", setcover_options={"prune": True})
+    row, = run_grid(dict(CFG, seeds=[3], pipelines=[pipeline], budget_seconds=5),
+                    dict(STAGES, set_cover=cover))
+    assert row["status"] == "ok"
+    assert options == {"seed": 3, "time_limit": 5, "prune": True}
+
+
+def test_unmet_coverable_target_is_excluded():
+    def incomplete(vis, areas, tau, method):
+        return [0]
+
+    rows = run_grid(dict(CFG, seeds=1), dict(STAGES, set_cover=incomplete))
+    assert all(row["status"] == "ok" and not row["target_met"] for row in rows)
+    assert not summarize_rows(rows) and not significance_rows(rows)
