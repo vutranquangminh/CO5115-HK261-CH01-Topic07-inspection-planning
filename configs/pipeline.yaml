@@ -5,7 +5,9 @@ tau: 0.95
 alpha: 0.05
 budget_seconds: 10
 measure_memory: false
-candidates: {n: 150, mode: normal}
+# density 0.15 per m2 (n is the minimum): the largest density at which the ILP proves optimality within budget_seconds
+# on all 10 seeds of all 4 meshes; no density makes every mesh plateau (python -m geometry.study density).
+candidates: {density: 0.15, n: 150, mode: normal}
 camera: {fov_h_deg: 90, fov_v_deg: 60, d_min: 1, d_max: 12, theta_deg: 60}
 voxels: {res: 2.0, inflate: 0.4, ground: auto, conservative: false} # effective margin: 0.4 + sqrt(3)*2/2 = 2.13 m
 distance: {method: astar, smooth: true}
