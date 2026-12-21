@@ -21,6 +21,10 @@ METHODS = ("identity", "nn", "2opt", "lkh", "heldkarp", "christofides", "doublet
 
 def solve_tour(D, method: str, start: int = 0, counters: dict | None = None, **kw) -> list[int]:
     """Return a permutation of 0..k-1 starting at `start` (the start is not repeated at the end)."""
+    if method not in METHODS:
+        raise ValueError(f"method must be one of {METHODS}, got {method!r}")
+    if kw and method not in ("2opt", "lkh"):
+        raise TypeError(f"method {method!r} takes no options, got {sorted(kw)}")
     D = check_matrix(D)
     n = D.shape[0]
     if counters is None:

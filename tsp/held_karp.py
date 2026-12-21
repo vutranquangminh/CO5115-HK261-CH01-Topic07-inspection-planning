@@ -52,6 +52,6 @@ def held_karp(D: np.ndarray, start: int = 0, counters: dict | None = None) -> li
         mask ^= 1 << j
         j = pj
     if counters is not None:
-        counters["heldkarp_states"] = states
+        counters["heldkarp_transitions"] = states  # (subset, last) relaxations, not states
         counters["heldkarp_opt"] = float(back.min())
     return [start] + path[::-1]

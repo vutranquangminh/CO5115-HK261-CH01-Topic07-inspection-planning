@@ -72,3 +72,25 @@ def test_lkh_reaches_opt_small():
     D = random_D(12, 1)
     opt = tour_length(D, solve_tour(D, "heldkarp"))
     assert tour_length(D, solve_tour(D, "lkh", runs=5)) == pytest.approx(opt, rel=1e-3)
+
+
+def _best_two_opt_delta(D, tour):
+    n = len(tour)
+    return min(D[tour[p], tour[q]] + D[tour[p + 1], tour[(q + 1) % n]]
+               - D[tour[p], tour[p + 1]] - D[tour[q], tour[(q + 1) % n]]
+               for p in range(n - 1) for q in range(p + 2, n if p > 0 else n - 1))
+
+
+def test_full_two_opt_is_a_local_optimum():
+    # neighbour_k=None must leave no improving move; the NL10 default may (see two_opt.py)
+    for seed in range(3):
+        D = random_D(60, seed)
+        tour = solve_tour(D, "2opt", neighbour_k=None)
+        assert _best_two_opt_delta(D, tour) > -1e-9
+
+
+def test_unknown_method_and_options_are_rejected():
+    with pytest.raises(ValueError):
+        solve_tour(random_D(3, 0), "nonsense")       # also on the n <= 3 shortcut
+    with pytest.raises(TypeError):
+        solve_tour(random_D(6, 0), "nn", bogus=1)

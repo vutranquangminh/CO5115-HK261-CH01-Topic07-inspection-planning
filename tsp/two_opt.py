@@ -6,8 +6,11 @@ A 2-opt move removes the edges (t[p], t[p+1]) and (t[q], t[q+1]) and adds (t[p],
     delta = d(a,c) + d(b,d) - d(a,b) - d(c,d)   with a=t[p], b=t[p+1], c=t[q], d=t[q+1]
 
 Neighbour lists: an improving move always has a new edge shorter than the removed edge next to
-it, so for each vertex a it is enough to try c among the k nearest neighbours of a and stop as
-soon as d(a,c) >= d(a,b). Both directions (b after or before a) are tried so no move is missed.
+it, so trying c in increasing distance from a and stopping as soon as d(a,c) >= d(a,b) loses
+no move, provided both directions (b after or before a) are tried. Capping that list at the
+neighbour_k nearest vertices (default 10) is a heuristic: an improving move whose c lies further
+away is missed, so the result is a local optimum of the restricted neighbourhood only (2-opt
+NL10). neighbour_k=None scans all pairs and returns a true 2-opt local optimum.
 """
 from __future__ import annotations
 
@@ -100,5 +103,5 @@ def two_opt(
     if counters is not None:
         counters["two_opt_moves"] = counters.get("two_opt_moves", 0) + n_moves
         counters["two_opt_evals"] = counters.get("two_opt_evals", 0) + n_evals
-        counters["two_opt_rounds"] = rounds
+        counters["two_opt_rounds"] = counters.get("two_opt_rounds", 0) + rounds
     return t.tolist()
