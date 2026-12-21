@@ -33,6 +33,8 @@ def bircher_plan(
 ):
     """Return (viewpoints (k, 5), tour list[int], history list[float] of tour length per round)."""
     rng = np.random.default_rng(seed)
+    if tsp_method == "lkh":
+        tsp_kw.setdefault("seed", seed + 1)  # LKH is randomised too: tie its SEED to the run's seed
     k = len(faces)
 
     # Start: any valid viewpoint for each triangle
@@ -47,8 +49,12 @@ def bircher_plan(
         history.append(L)
         if L < best[0]:
             best = (L, vps.copy(), tour)
-        if it > 0 and history[-2] - L < tol * history[-2]:
+        # stop on a small improvement; a longer tour (the resampling uses local_cost, not D)
+        # does not stop the loop, and the best round is returned anyway
+        if it > 0 and 0 <= history[-2] - L < tol * history[-2]:
             break
+        if it == n_iter - 1:
+            break  # a resampling here would never be evaluated
 
         # Resample in tour order, using the already updated viewpoint of the previous stop
         for idx in range(k):
