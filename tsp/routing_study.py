@@ -29,7 +29,7 @@ import numpy as np
 
 from experiments.routing_study import INFLATE, scene, viewpoints
 from routing import build_voxels, distance_matrix, max_triangle_violation
-from tsp.study import OPT_TOL, environment, run, summarize, write_csv
+from tsp.study import OPT_TOL, environment, lkh_seed, run, summarize, write_csv
 
 RES = 0.5                     # voxel size of TV4's study
 SMALL, LARGE = (10, 12, 15), (50, 100, 200)
@@ -71,9 +71,9 @@ def check_D(D: np.ndarray) -> float:
     return v
 
 
-def solve(D, k):
+def solve(D, k, seed):
     """Lengths of every method and the reference (Held-Karp for small k, LKH otherwise)."""
-    L = {m: run(D, m)[0] for m in METHODS}
+    L = {m: run(D, m, **lkh_seed(m, seed))[0] for m in METHODS}
     ref = run(D, "heldkarp")[0] if k in SMALL else L["lkh"]
     return L, ref
 
@@ -113,7 +113,7 @@ def main():
             iu = np.triu_indices(k, 1)
             checks.append(dict(k=k, seed=s, max_triangle_violation=v, detour=float((D[iu] / E[iu]).mean())))
             for metric, M in (("routing", D), ("euclid", E)):
-                L, ref = solve(M, k)
+                L, ref = solve(M, k, s)
                 for m, length in L.items():
                     rows.append(dict(k=k, seed=s, metric=metric, method=m, length=length, ref=ref,
                                      ref_kind="heldkarp" if k in SMALL else "lkh", gap=length / ref - 1))
