@@ -10,9 +10,23 @@
   "scaling": {
     "repeats": 3,
     "fixed_views": 200,
-    "face_targets": [96, 192, 384, 768, 1536, 3072],
+    "face_targets": [
+      96,
+      192,
+      384,
+      768,
+      1536,
+      3072
+    ],
     "fixed_faces_mesh_target": 2500,
-    "view_targets": [100, 200, 400, 800, 1600, 3200]
+    "view_targets": [
+      100,
+      200,
+      400,
+      800,
+      1600,
+      3200
+    ]
   },
   "profiling": {
     "mesh": "mbs",
@@ -21,27 +35,12 @@
   },
   "ablation": {
     "seeds": 30,
-    "modes": ["normal", "uniform", "hybrid"],
-    "default_views": 300,
-    "view_counts": [100, 200, 300, 500, 800],
-    "meshes": [
-      {"name": "l_building", "path": "l_building", "sweep_views": true},
-      {"name": "u_building", "path": "u_building", "sweep_views": true},
-      {"name": "bridge", "path": "bridge", "sweep_views": false},
-      {
-        "name": "big_ben",
-        "path": "data/meshes/BigBen.stl",
-        "sweep_views": true,
-        "camera": {"fov_h_deg": 90.0, "fov_v_deg": 60.0, "d_min": 1.5, "d_max": 18.0, "theta_deg": 60.0}
-      },
-      {
-        "name": "mbs_1k",
-        "path": "data/meshes/mbs_3k.stl",
-        "target_faces": 1000,
-        "sweep_views": false,
-        "camera": {"fov_h_deg": 90.0, "fov_v_deg": 60.0, "d_min": 1.5, "d_max": 18.0, "theta_deg": 60.0}
-      }
-    ]
+    "modes": [
+      "normal",
+      "uniform",
+      "hybrid"
+    ],
+    "pipeline_config": "configs/pipeline.yaml"
   },
   "simplification": {
     "seeds": 30,
@@ -50,14 +49,40 @@
       {
         "name": "big_ben",
         "path": "data/meshes/BigBen.stl",
-        "levels": [526, 400, 300, 200, 140, 90],
-        "camera": {"fov_h_deg": 90.0, "fov_v_deg": 60.0, "d_min": 1.5, "d_max": 18.0, "theta_deg": 60.0}
+        "levels": [
+          526,
+          400,
+          300,
+          200,
+          140,
+          90
+        ],
+        "camera": {
+          "fov_h_deg": 90.0,
+          "fov_v_deg": 60.0,
+          "d_min": 1.5,
+          "d_max": 18.0,
+          "theta_deg": 60.0
+        }
       },
       {
         "name": "mbs",
         "path": "data/meshes/mbs_3k.stl",
-        "levels": [2499, 1600, 1000, 600, 350, 200],
-        "camera": {"fov_h_deg": 90.0, "fov_v_deg": 60.0, "d_min": 1.5, "d_max": 18.0, "theta_deg": 60.0}
+        "levels": [
+          2449,
+          1600,
+          1000,
+          600,
+          350,
+          200
+        ],
+        "camera": {
+          "fov_h_deg": 90.0,
+          "fov_v_deg": 60.0,
+          "d_min": 1.5,
+          "d_max": 18.0,
+          "theta_deg": 60.0
+        }
       }
     ]
   }
