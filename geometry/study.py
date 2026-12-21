@@ -36,7 +36,7 @@ import scipy.sparse as sp
 
 from .bvh import BVH
 from .camera import Camera
-from .candidates import candidate_count, generate_candidates
+from .candidates import candidate_count, generate_candidates, is_inside_mesh
 from .mesh import Mesh, _make_cylinder, load_mesh, simplify_mesh
 from .visibility import visibility_matrix
 from experiments.scaling import fit_loglog
@@ -572,6 +572,30 @@ def run_density(cfg: dict[str, Any], out_dir: Path, densities=DENSITIES, seeds: 
 # 6. Export the shared Vis_<mesh>_<seed>.npz caches of the pipeline config
 # ---------------------------------------------------------------------------
 
+def run_inside_check(cfg: dict[str, Any], out_dir: Path, offset: float = 0.05) -> list[dict[str, Any]]:
+    """Edge defects of each benchmark mesh and the winding-number test on points `offset` m off every face.
+
+    A point just behind a face (against its normal) should be inside and a point just in front should
+    be outside. Meshes with holes or open sheets miss the first, which bounds how far the inside test
+    can be trusted on them.
+    """
+    rows: list[dict[str, Any]] = []
+    for m_spec in cfg["meshes"]:
+        mesh = load_mesh(m_spec["path"], target_faces=m_spec.get("target_faces"))
+        e = np.sort(np.concatenate([mesh.faces[:, [0, 1]], mesh.faces[:, [1, 2]], mesh.faces[:, [2, 0]]]), axis=1)
+        _, counts = np.unique(e, axis=0, return_counts=True)
+        behind = mesh.centroids - offset * mesh.normals
+        front = mesh.centroids + offset * mesh.normals
+        rows.append({
+            "mesh": m_spec["name"], "faces": len(mesh.faces), "border_edges": int((counts == 1).sum()),
+            "non_manifold_edges": int((counts > 2).sum()), "offset_m": offset,
+            "inside_behind_pct": 100.0 * float(is_inside_mesh(mesh, behind).mean()),
+            "inside_front_pct": 100.0 * float(is_inside_mesh(mesh, front).mean()),
+        })
+    _write_csv(out_dir / "inside_check.csv", rows)
+    return rows
+
+
 def run_export_cache(cfg: dict[str, Any]) -> int:
     """Run the runner's own ``prepare_instance`` for every (mesh, seed); it writes the Vis cache."""
     from experiments.runner import default_stages, prepare_instance
@@ -599,11 +623,11 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Run TV1 geometry empirical studies.")
     parser.add_argument(
         "command",
-        choices=["all", "scaling", "profiling", "ablation", "simplification", "density", "export-cache"],
+        choices=["all", "scaling", "profiling", "ablation", "simplification", "density", "inside", "export-cache"],
         help="Study stage to run.",
     )
     parser.add_argument("--config", default="configs/geometry_study.json",
-                        help="JSON study config; density and export-cache take configs/pipeline.yaml.")
+                        help="JSON study config; density, inside and export-cache take configs/pipeline.yaml.")
     parser.add_argument("--seeds", type=int, default=10, help="Seeds per density for the density command.")
     parser.add_argument("--out", default=None, help="Output directory (defaults to config['out']).")
     args = parser.parse_args(argv)
@@ -611,7 +635,8 @@ def main(argv: list[str] | None = None) -> None:
     cfg = _load_config(args.config)
     out_dir = Path(args.out or cfg.get("out", "results/tv1"))
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "env.json").write_text(
+    env_name = "env.json" if args.command == "all" else f"env_{args.command.replace('-', '_')}.json"
+    (out_dir / env_name).write_text(
         json.dumps({**environment_info(), "config": cfg}, indent=2), encoding="utf-8"
     )
 
@@ -631,6 +656,9 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "density":
         res = run_density(cfg, out_dir, seeds=args.seeds)
         print("Density choice:", json.dumps(res["choice"]))
+    if args.command == "inside":
+        for r in run_inside_check(cfg, out_dir):
+            print(r)
     if args.command == "export-cache":
         print(f"Wrote {run_export_cache(cfg)} Vis cache archives to {cfg['cache_dir']}.")
 
