@@ -45,6 +45,8 @@ work counts (`rays_cast`, `bvh_node_visits`, `ray_tri_tests`, `proposals`, `reje
 python -m pytest -q tests/test_geometry.py
 # density sweep: coverable area and set-cover size against candidates per m2 (about 10 minutes)
 python -m geometry.study density --config configs/pipeline.yaml --out results/tv1 --seeds 10
+# mesh edge defects and the winding-number test on points 5 cm off every face (seconds)
+python -m geometry.study inside --config configs/pipeline.yaml --out results/tv1
 # scaling, profiling, 30-seed ablation and QEM levels (the ablation reads configs/pipeline.yaml)
 python -m geometry.study all --config configs/geometry_study.json --out results/tv1
 # the shared Vis_<mesh>_<seed>.npz of the pipeline config, built by experiments.runner.prepare_instance
