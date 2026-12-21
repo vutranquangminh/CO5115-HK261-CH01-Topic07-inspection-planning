@@ -105,6 +105,20 @@ def _surface_sample_tree(m: Mesh) -> cKDTree:
     return cKDTree(pts)
 
 
+def _reject_infeasible(m: Mesh, pos: np.ndarray, ok: np.ndarray, is_free, counters: dict[str, int]) -> None:
+    """Clear ``ok`` for proposals that fail ``is_free`` (cheap lookup) or lie inside the solid (winding number)."""
+    idx = np.flatnonzero(ok)
+    if is_free is not None and len(idx) > 0:
+        free = np.asarray(is_free(pos[idx]), dtype=bool)
+        counters["rejected_infeasible"] += int((~free).sum())
+        ok[idx[~free]] = False
+        idx = idx[free]
+    if len(idx) > 0:
+        inside = is_inside_mesh(m, pos[idx])
+        counters["rejected_inside"] += int(inside.sum())
+        ok[idx[inside]] = False
+
+
 def _sample_normal_offset(
     m: Mesh,
     n: int,
@@ -113,6 +127,7 @@ def _sample_normal_offset(
     d_range: tuple[float, float],
     clearance: float,
     z_min: float | None,
+    is_free: Callable[[np.ndarray], np.ndarray] | None,
     counters: dict[str, int],
 ) -> np.ndarray:
     prob = m.areas / m.areas.sum()
@@ -155,11 +170,7 @@ def _sample_normal_offset(
             nearest_d, _ = surf_tree.query(pos)
             ok &= nearest_d >= clearance
 
-        cand_idx = np.flatnonzero(ok)
-        if len(cand_idx) > 0:
-            inside = is_inside_mesh(m, pos[cand_idx])
-            counters["rejected_inside"] += int(inside.sum())
-            ok[cand_idx[inside]] = False
+        _reject_infeasible(m, pos, ok, is_free, counters)
 
         valid = np.flatnonzero(ok)
         if len(valid) > 0:
@@ -187,6 +198,7 @@ def _sample_uniform_shell(
     d_range: tuple[float, float],
     clearance: float,
     z_min: float | None,
+    is_free: Callable[[np.ndarray], np.ndarray] | None,
     counters: dict[str, int],
 ) -> np.ndarray:
     lo = m.bounds[0] - d_range[1]
@@ -209,11 +221,7 @@ def _sample_uniform_shell(
         surf_d, _ = surf_tree.query(pos)
         ok = (surf_d >= max(clearance, d_range[0] * 0.5)) & (surf_d <= d_range[1])
 
-        cand_idx = np.flatnonzero(ok)
-        if len(cand_idx) > 0:
-            inside = is_inside_mesh(m, pos[cand_idx])
-            counters["rejected_inside"] += int(inside.sum())
-            ok[cand_idx[inside]] = False
+        _reject_infeasible(m, pos, ok, is_free, counters)
 
         valid = np.flatnonzero(ok)
         if len(valid) > 0:
@@ -234,6 +242,17 @@ def _sample_uniform_shell(
     return np.vstack(accepted)[:n]
 
 
+def candidate_count(mesh: Any, density: float, floor: int = 150) -> int:
+    """Number of candidates for a mesh: ``density`` per square metre of surface, at least ``floor``.
+
+    The count that covers a mesh depends on its area, not on a fixed number: 150 candidates see 99.6% of the
+    340 m2 hoa_hakanaia but only 65% of the 4,220 m2 BigBen.
+    """
+    if density <= 0 or floor < 1:
+        raise ValueError(f"density must be positive and floor at least 1, got {density} and {floor}")
+    return max(int(floor), math.ceil(density * float(as_mesh_preserving_faces(mesh).areas.sum())))
+
+
 def generate_candidates(
     mesh: Any,
     n: int,
@@ -244,6 +263,7 @@ def generate_candidates(
     d_range: tuple[float, float] | None = None,
     clearance: float = 0.4,
     z_min: float | str | None = "auto",
+    is_free: Callable[[np.ndarray], np.ndarray] | None = None,
     counters: dict | None = None,
 ) -> np.ndarray:
     """Sample ``n`` collision-free candidate viewpoints ``(n, 5)``: ``[x, y, z, yaw, pitch]``.
@@ -251,6 +271,11 @@ def generate_candidates(
     A candidate is outside the solid (winding number), at least ``clearance`` from the surface and at
     least ``z_min`` high. ``z_min="auto"`` puts the ground at the lowest vertex plus ``clearance``,
     a number sets it explicitly, ``None`` removes the ground (an object floating in space).
+
+    ``is_free(points (P, 3)) -> bool (P,)`` is an extra feasibility test, for example
+    ``routing.build_voxels(...).is_free``. Proposals it rejects are replaced by new ones, so the result
+    still has exactly ``n`` rows (or ``RuntimeError`` when the sampler gives up), instead of being filtered
+    afterwards. ``None`` keeps the geometry-only behaviour.
 
     Frozen signature (PLAN.md section 3):
         ``generate_candidates(mesh, n, seed, mode) -> np.ndarray``
@@ -275,22 +300,22 @@ def generate_candidates(
     surf_tree = _surface_sample_tree(m)
     rng = np.random.default_rng(seed)
 
-    stats = {"proposals": 0, "rejected_inside": 0}
+    stats = {"proposals": 0, "rejected_inside": 0, "rejected_infeasible": 0}
     if mode_key == "normal":
-        out = _sample_normal_offset(m, n, rng, surf_tree, d_range, eff_clearance, z_min, stats)
+        out = _sample_normal_offset(m, n, rng, surf_tree, d_range, eff_clearance, z_min, is_free, stats)
     elif mode_key == "uniform":
         centroid_tree = cKDTree(m.centroids)
         out = _sample_uniform_shell(
-            m, n, rng, surf_tree, centroid_tree, d_range, eff_clearance, z_min, stats
+            m, n, rng, surf_tree, centroid_tree, d_range, eff_clearance, z_min, is_free, stats
         )
     else:
         n_norm = (n + 1) // 2
         n_unif = n - n_norm
-        part1 = _sample_normal_offset(m, n_norm, rng, surf_tree, d_range, eff_clearance, z_min, stats)
+        part1 = _sample_normal_offset(m, n_norm, rng, surf_tree, d_range, eff_clearance, z_min, is_free, stats)
         centroid_tree = cKDTree(m.centroids)
         part2 = (
             _sample_uniform_shell(
-                m, n_unif, rng, surf_tree, centroid_tree, d_range, eff_clearance, z_min, stats
+                m, n_unif, rng, surf_tree, centroid_tree, d_range, eff_clearance, z_min, is_free, stats
             )
             if n_unif > 0
             else np.zeros((0, 5), dtype=np.float64)
@@ -302,6 +327,7 @@ def generate_candidates(
     if counters is not None:
         counters["proposals"] = stats["proposals"]
         counters["rejected_inside"] = stats["rejected_inside"]
+        counters["rejected_infeasible"] = stats["rejected_infeasible"]
         counters["accepted"] = len(out)
         counters["acceptance_rate"] = len(out) / max(1, stats["proposals"])
     return out

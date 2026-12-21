@@ -12,6 +12,7 @@ from geometry import (
     BVH,
     Camera,
     Mesh,
+    candidate_count,
     generate_candidates,
     load_mesh,
     load_visibility_cache,
@@ -435,6 +436,43 @@ def test_candidates_on_benchmark_meshes_are_outside_and_above_ground(name: str):
     if name in ("BigBen", "mbs_3k"):
         # uniform sampling does land inside these two, so the inside test is really running
         assert rejected > 0
+
+
+@pytest.mark.parametrize("mode", ["normal", "uniform", "hybrid"])
+def test_is_free_predicate_is_met_by_exactly_n_candidates(mode: str):
+    mesh = load_mesh("l_building", target_faces=None)
+
+    def is_free(points: np.ndarray) -> np.ndarray:
+        assert points.shape[1] == 3
+        return points[:, 1] >= 10.0           # only the half of the space with y >= 10 m is allowed
+
+    counters: dict = {}
+    c = generate_candidates(mesh, 60, seed=4, mode=mode, is_free=is_free, counters=counters)
+    again = generate_candidates(mesh, 60, seed=4, mode=mode, is_free=is_free)
+    assert c.shape == (60, 5)
+    assert np.all(c[:, 1] >= 10.0)
+    assert np.array_equal(c, again)
+    assert counters["rejected_infeasible"] > 0
+    unrestricted: dict = {}
+    generate_candidates(mesh, 60, seed=4, mode=mode, counters=unrestricted)
+    assert unrestricted["rejected_infeasible"] == 0
+
+
+def test_is_free_that_rejects_everything_fails_loudly():
+    mesh = load_mesh("l_building", target_faces=None)
+    with pytest.raises(RuntimeError):
+        generate_candidates(mesh, 10, seed=0, mode="normal", is_free=lambda p: np.zeros(len(p), dtype=bool))
+
+
+def test_candidate_count_scales_with_surface_area_and_has_a_floor():
+    box = load_mesh("box", target_faces=None)            # 2 x 2 x 2 m: 24 m2
+    assert candidate_count(box, density=2.0, floor=10) == 48
+    assert candidate_count(box, density=0.1, floor=10) == 10
+    assert candidate_count(box, density=0.5, floor=1) == 12
+    bigben = load_mesh("data/meshes/BigBen.stl", target_faces=None)
+    assert candidate_count(bigben, density=0.3) == 1266   # ceil(0.3 * 4219.7)
+    with pytest.raises(ValueError):
+        candidate_count(box, density=0.0)
 
 
 def test_z_min_none_keeps_candidates_below_the_lowest_vertex():
