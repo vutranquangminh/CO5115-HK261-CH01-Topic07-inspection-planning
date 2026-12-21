@@ -166,8 +166,8 @@ def test_four_visibility_checks_each_rejects_independently():
     assert vis[plus_x_faces, 4].nnz == 0
 
 
-def test_occlusion_blocks_face_behind_wall():
-    # L-shaped building has self-occlusion: a camera facing the inner wall through the wing is blocked
+def test_bvh_matches_bruteforce_and_tests_fewer_pairs_on_l_building():
+    # Agreement of the two code paths and the counters; the occlusion maths itself is checked by the wall tests
     l_mesh = load_mesh("l_building", target_faces=None)
     cands = generate_candidates(l_mesh, 80, seed=7, mode="normal")
     cam = {"fov_h_deg": 90.0, "fov_v_deg": 60.0, "d_min": 1.0, "d_max": 25.0, "theta_deg": 65.0}
@@ -184,6 +184,138 @@ def test_occlusion_blocks_face_behind_wall():
     assert cnt_bvh["visible_pairs"] < cnt_bvh["rays_cast"]
     # BVH tests strictly fewer ray-triangle pairs than brute force
     assert cnt_bvh["ray_tri_tests"] < cnt_bf["ray_tri_tests"]
+
+
+CAM_AT_ORIGIN = {"fov_h_deg": 90.0, "fov_v_deg": 60.0, "d_min": 1.0, "d_max": 20.0, "theta_deg": 60.0}
+LOOK_ALONG_X = np.array([[0.0, 0.0, 0.0, 0.0, 0.0]])  # camera at the origin, yaw = pitch = 0
+
+
+def _face_and_walls(y: float, z: float, walls=()):
+    """A small triangle in the plane x = 5 facing -x with centroid (5, y, z), plus optional wall rectangles.
+
+    Each wall is (x, y_lo, y_hi, z_lo, z_hi), a rectangle in the plane x = const made of two triangles.
+    """
+    verts = [(5, y - 0.1, z - 0.1), (5, y + 0.1, z - 0.1), (5, y, z + 0.2)]
+    faces = [(0, 2, 1)]  # reversed so the normal is -x, towards the camera
+    for x, ylo, yhi, zlo, zhi in walls:
+        k = len(verts)
+        verts += [(x, ylo, zlo), (x, yhi, zlo), (x, yhi, zhi), (x, ylo, zhi)]
+        faces += [(k, k + 1, k + 2), (k, k + 2, k + 3)]
+    mesh = Mesh.from_indexed(np.array(verts, dtype=float), np.array(faces), weld=False)
+    assert mesh.normals[0, 0] < -0.99 and np.allclose(mesh.centroids[0], (5, y, z))
+    return mesh
+
+
+@pytest.mark.parametrize(
+    "y, z, visible",
+    [
+        (4.9, 0.0, True), (5.1, 0.0, False), (-4.9, 0.0, True), (-5.1, 0.0, False),   # half of 90 deg: tan 45 * 5 = 5
+        (0.0, 2.78, True), (0.0, 2.99, False), (0.0, -2.78, True), (0.0, -2.99, False),  # half of 60 deg: tan 30 * 5 = 2.887
+    ],
+)
+def test_frustum_edge_is_at_half_the_field_of_view(y, z, visible):
+    mesh = _face_and_walls(y, z)
+    vis = visibility_matrix(mesh, LOOK_ALONG_X, CAM_AT_ORIGIN)
+    assert bool(vis[0, 0]) is visible
+
+
+@pytest.mark.parametrize(
+    "wall, visible",
+    [
+        ((3.0, -1.0, 1.0, -2.0, 2.0), False),   # wall across the line of sight
+        ((3.0, 1.0, 3.0, -2.0, 2.0), True),     # wall beside the line of sight
+        ((3.0, -1.0, 1.0, 1.0, 3.0), True),     # wall above the line of sight
+        ((7.0, -1.0, 1.0, -2.0, 2.0), True),    # wall behind the face does not occlude it
+    ],
+)
+@pytest.mark.parametrize("method", ["bvh", "bruteforce"])
+def test_a_wall_between_camera_and_face_occludes_it(wall, visible, method):
+    mesh = _face_and_walls(0.0, 0.0, walls=[wall])
+    vis = visibility_matrix(mesh, LOOK_ALONG_X, CAM_AT_ORIGIN, method=method)
+    assert bool(vis[0, 0]) is visible
+
+
+def _segment_blocked(tris: np.ndarray, o: np.ndarray, target: np.ndarray, skip: int) -> bool:
+    """Independent Moller-Trumbore: does segment o -> target cross any triangle except ``skip``?"""
+    d = target - o
+    length = np.linalg.norm(d)
+    d = d / length
+    v0, e1, e2 = tris[:, 0], tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]
+    p = np.cross(d, e2)
+    det = np.einsum("ij,ij->i", e1, p)
+    ok = np.abs(det) > 1e-12
+    inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
+    t_vec = o - v0
+    u = np.einsum("ij,ij->i", t_vec, p) * inv
+    q = np.cross(t_vec, e1)
+    v = (q @ d) * inv
+    t = np.einsum("ij,ij->i", e2, q) * inv
+    hit = ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 1e-6) & (t < length * (1 - 1e-5))
+    hit[skip] = False
+    return bool(hit.any())
+
+
+def test_bvh_occlusion_matches_an_independent_oracle_on_bigben():
+    mesh = load_mesh("data/meshes/BigBen.stl", target_faces=None)
+    rng = np.random.default_rng(5)
+    cands = generate_candidates(mesh, 40, seed=5, mode="normal", cam=CAM_AT_ORIGIN)
+    f = rng.integers(0, len(mesh.faces), size=1500)
+    v = rng.integers(0, len(cands), size=1500)
+    origins = cands[v, :3]
+    to_face = mesh.centroids[f] - origins
+    dist = np.linalg.norm(to_face, axis=1)
+    near = (dist > 1.0) & (dist < 20.0)
+    f, origins, to_face, dist = f[near], origins[near], to_face[near], dist[near]
+    blocked = BVH.from_mesh(mesh).any_hit_before(origins, to_face / dist[:, None], dist, f)
+    tris = mesh.vertices[mesh.faces]
+    oracle = np.array([_segment_blocked(tris, o, mesh.centroids[i], i) for o, i in zip(origins, f)])
+    assert 0.05 < oracle.mean() < 0.95  # both outcomes occur, so the comparison is not trivial
+    assert np.array_equal(blocked, oracle)
+
+
+def _grid_patch(n: int, z: float = 2.0):
+    """An n x n planar grid of 2 n^2 triangles over [0, 10]^2 at height z, normals +z."""
+    xs = np.linspace(0.0, 10.0, n + 1)
+    verts = np.array([(x, y, z) for x in xs for y in xs])
+    faces = []
+    for i in range(n):
+        for j in range(n):
+            a, b, c, d = i * (n + 1) + j, (i + 1) * (n + 1) + j, (i + 1) * (n + 1) + j + 1, i * (n + 1) + j + 1
+            faces += [(a, b, c), (a, c, d)]
+    return verts, np.array(faces)
+
+
+def test_qem_on_a_planar_patch_keeps_the_plane_and_the_area():
+    verts, faces = _grid_patch(10)
+    patch = Mesh.from_indexed(verts, faces)
+    out = simplify_mesh(patch, 40)
+    assert len(out.faces) <= 40
+    assert np.allclose(out.vertices[:, 2], 2.0, atol=1e-9)           # zero quadric error: nothing leaves the plane
+    assert np.isclose(out.areas.sum(), 100.0, rtol=1e-6)             # the boundary is preserved too
+    assert np.all(out.normals[:, 2] > 0.99)
+
+
+def test_qem_keeps_the_corners_and_edges_of_a_box():
+    box = load_mesh("box_fine", target_faces=None)                   # 4 x 3 x 2 m, finely subdivided
+    out = simplify_mesh(box, 60)
+    assert len(out.faces) <= 60
+    assert np.allclose(out.vertices.min(axis=0), box.bounds[0], atol=1e-9)
+    assert np.allclose(out.vertices.max(axis=0), box.bounds[1], atol=1e-9)
+    half = (box.bounds[1] - box.bounds[0]) / 2
+    centre = (box.bounds[1] + box.bounds[0]) / 2
+    on_surface = np.isclose(np.abs(out.vertices - centre), half, atol=1e-9).any(axis=1)
+    assert on_surface.all()                                          # every vertex still lies on a face of the box
+    assert np.isclose(out.areas.sum(), box.areas.sum(), rtol=1e-6)
+
+
+
+def test_bruteforce_counter_accumulates_over_candidate_chunks():
+    mesh = load_mesh("data/meshes/hoa_hakanaia.stl", target_faces=None)
+    cands = generate_candidates(mesh, 40, seed=1, mode="normal", cam=CAM_AT_ORIGIN)
+    cnt: dict = {}
+    visibility_matrix(mesh, cands, CAM_AT_ORIGIN, method="bruteforce", cand_chunk=8, counters=cnt)
+    assert cnt["rays_cast"] > 0
+    assert cnt["ray_tri_tests"] == cnt["rays_cast"] * len(mesh.faces)   # five chunks, none overwritten
 
 
 def test_canonical_six_cameras_cover_entire_box():
@@ -312,15 +444,30 @@ def test_z_min_none_keeps_candidates_below_the_lowest_vertex():
 
 
 def test_face_sampler_for_bircher_sees_target_face():
-    mesh = load_mesh("box", target_faces=None)
+    mesh = load_mesh("box", target_faces=None)  # floats in space, so there is no ground
     cam = Camera(fov_h_deg=90.0, fov_v_deg=60.0, d_min=1.0, d_max=8.0, theta_deg=60.0)
-    sample_fn = make_face_sampler(mesh, cam)
+    sample_fn = make_face_sampler(mesh, cam, z_min=None)
     rng = np.random.default_rng(11)
     for f in (0, 5, 11):
         vps = sample_fn(f, 8, rng)
         assert vps.shape == (8, 5)
         vis = visibility_matrix(mesh, vps, cam)
         assert np.all(vis[f, :].toarray() == 1)
+
+
+def test_face_sampler_returns_nothing_for_a_face_that_cannot_be_seen():
+    mesh = load_mesh("box", target_faces=None)
+    cam = Camera(fov_h_deg=90.0, fov_v_deg=60.0, d_min=1.0, d_max=8.0, theta_deg=60.0)
+    sample_fn = make_face_sampler(mesh, cam)  # ground at the lowest vertex: nothing can look at the bottom
+    rng = np.random.default_rng(11)
+    bottom = np.flatnonzero(mesh.normals[:, 2] < -0.9)
+    top = np.flatnonzero(mesh.normals[:, 2] > 0.9)
+    assert len(bottom) > 0 and len(top) > 0
+    for f in bottom:
+        assert sample_fn(int(f), 4, rng).shape == (0, 5)  # no padded rows
+    rows = sample_fn(int(top[0]), 4, rng)
+    assert 0 < len(rows) <= 4
+    assert np.all(visibility_matrix(mesh, rows, cam)[int(top[0]), :].toarray() == 1)
 
 
 # ---------------------------------------------------------------------------

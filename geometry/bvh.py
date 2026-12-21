@@ -243,7 +243,7 @@ class BVH:
                     tr_exit = np.minimum(np.maximum(tr0, tr1).min(axis=1), rt_max)
                     hit_r = tr_exit >= tr_enter
 
-                    # Push farther child first so closer child is popped and marks occlusions early
+                    # Push the right child first so the left child is popped first (no distance ordering)
                     if np.any(hit_r):
                         stack.append((rc, rays[hit_r]))
                     if np.any(hit_l):
@@ -307,8 +307,8 @@ def bruteforce_any_hit_before(
     n_faces = len(mesh.faces)
     occluded = np.zeros(n_rays, dtype=bool)
     if counters is not None:
-        counters["bvh_node_visits"] = 0
-        counters["ray_tri_tests"] = n_rays * n_faces
+        counters["bvh_node_visits"] = counters.get("bvh_node_visits", 0)
+        counters["ray_tri_tests"] = counters.get("ray_tri_tests", 0) + n_rays * n_faces
 
     if n_rays == 0:
         return occluded

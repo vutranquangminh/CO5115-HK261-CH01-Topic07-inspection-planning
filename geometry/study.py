@@ -141,7 +141,7 @@ def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
 
 def _cylinder_with_faces(approx_faces: int) -> Mesh:
     # Total faces = 2 * n_ang * n_z + 2 * n_ang * (2 * n_rad - 1)
-    # With n_rad = 2 and n_z = round(sqrt(approx_faces / 8)): controllable smooth scaling
+    # With n_rad = 2 and n_z = round(sqrt(approx_faces / 12)): controllable smooth scaling
     n_z = max(2, int(round((approx_faces / 12.0) ** 0.5)))
     n_ang = max(12, int(round(approx_faces / (2 * (n_z + 3)))))
     v, f = _make_cylinder(radius=5.0, height=12.0, n_ang=n_ang, n_z=n_z, n_rad=2)

@@ -19,6 +19,8 @@ from pathlib import Path
 import numpy as np
 
 _DEGENERATE_AREA = 1e-12
+# A collapse is rejected when it turns an adjacent face normal by more than acos(0.2), about 78 degrees.
+_MIN_COS_NORMAL = 0.2
 
 
 @dataclass
@@ -446,36 +448,6 @@ BENCHMARK_ALIASES = {
 # Quadric Error Metric (QEM) mesh simplification (Garland & Heckbert, 1997)
 # ---------------------------------------------------------------------------
 
-def _vertex_cluster_prepass(mesh: Mesh, target_faces: int) -> Mesh:
-    """Fast O(|F|) Rossignac-Borrel quadric vertex clustering for very large meshes."""
-    v, f = mesh.vertices, mesh.faces
-    extents = np.maximum(mesh.bounds[1] - mesh.bounds[0], 1e-6)
-    # Estimate grid resolution so surviving triangles stay comfortably above target_faces
-    volume_scale = float(np.prod(extents)) ** (1.0 / 3.0)
-    n_cells = max(8, int(round(math.sqrt(max(target_faces, 100) * 1.8))))
-    step = volume_scale / n_cells
-
-    # Compute area-weighted vertex positions per cell
-    cell_idx = np.floor((v - mesh.bounds[0]) / step).astype(np.int64)
-    _, inv = np.unique(cell_idx, axis=0, return_inverse=True)
-    n_clusters = int(inv.max()) + 1
-
-    weights = np.zeros(len(v), dtype=np.float64)
-    np.add.at(weights, f[:, 0], mesh.areas)
-    np.add.at(weights, f[:, 1], mesh.areas)
-    np.add.at(weights, f[:, 2], mesh.areas)
-    weights = np.maximum(weights, 1e-12)
-
-    cluster_w = np.zeros(n_clusters, dtype=np.float64)
-    cluster_pos = np.zeros((n_clusters, 3), dtype=np.float64)
-    np.add.at(cluster_w, inv, weights)
-    np.add.at(cluster_pos, inv, v * weights[:, None])
-    cluster_pos /= cluster_w[:, None]
-
-    new_f = inv[f]
-    return Mesh.from_indexed(cluster_pos, new_f, name=mesh.name, weld=True)
-
-
 def _compute_quadrics(v: np.ndarray, f: np.ndarray, normals: np.ndarray, areas: np.ndarray) -> np.ndarray:
     """Initial 4x4 error quadrics Q_i for every vertex, including boundary preservation."""
     n_verts = len(v)
@@ -584,15 +556,6 @@ def simplify_mesh(mesh: Mesh, target_faces: int, *, counters: dict | None = None
 
     faces_in = len(mesh.faces)
     work = mesh
-    if len(work.faces) > max(15_000, target_faces * 8):
-        work = _vertex_cluster_prepass(work, max(target_faces * 4, 4_000))
-        if len(work.faces) <= target_faces:
-            if counters is not None:
-                counters["collapses"] = faces_in - len(work.faces)
-                counters["heap_pops"] = 0
-                counters["faces_in"] = faces_in
-                counters["faces_out"] = len(work.faces)
-            return work
 
     v = work.vertices.copy()
     f = work.faces.copy()
@@ -628,92 +591,89 @@ def simplify_mesh(mesh: Mesh, target_faces: int, *, counters: dict | None = None
     total_collapses = 0
     total_pops = 0
 
-    for min_cos_normal in (0.2, -0.5):
-        if active_faces <= target_faces:
-            break
-        heap: list[tuple[float, int, int, int, int, np.ndarray]] = []
-        seen_edges: set[tuple[int, int]] = set()
-        for u in range(n_verts):
-            if not vert_alive[u]:
-                continue
-            for w in neighbors_of(u):
-                if u < w and (u, w) not in seen_edges:
-                    seen_edges.add((u, w))
-                    cost, pos = _optimal_collapse_target(Q[u] + Q[w], v[u], v[w])
-                    heapq.heappush(heap, (cost, int(version[u]), int(version[w]), u, w, pos))
+    heap: list[tuple[float, int, int, int, int, np.ndarray]] = []
+    seen_edges: set[tuple[int, int]] = set()
+    for u in range(n_verts):
+        if not vert_alive[u]:
+            continue
+        for w in neighbors_of(u):
+            if u < w and (u, w) not in seen_edges:
+                seen_edges.add((u, w))
+                cost, pos = _optimal_collapse_target(Q[u] + Q[w], v[u], v[w])
+                heapq.heappush(heap, (cost, int(version[u]), int(version[w]), u, w, pos))
 
-        while heap and active_faces > target_faces:
-            cost, ver_i, ver_j, i, j, pos = heapq.heappop(heap)
-            total_pops += 1
-            if not (vert_alive[i] and vert_alive[j]) or i == j:
-                continue
-            if ver_i != version[i] or ver_j != version[j]:
-                continue
+    while heap and active_faces > target_faces:
+        cost, ver_i, ver_j, i, j, pos = heapq.heappop(heap)
+        total_pops += 1
+        if not (vert_alive[i] and vert_alive[j]) or i == j:
+            continue
+        if ver_i != version[i] or ver_j != version[j]:
+            continue
 
-            inc_i = {fi for fi in vert_faces[i] if face_alive[fi]}
-            inc_j = {fi for fi in vert_faces[j] if face_alive[fi]}
-            shared = inc_i & inc_j
-            if not shared:
-                continue
-            affected = (inc_i | inc_j) - shared
+        inc_i = {fi for fi in vert_faces[i] if face_alive[fi]}
+        inc_j = {fi for fi in vert_faces[j] if face_alive[fi]}
+        shared = inc_i & inc_j
+        if not shared:
+            continue
+        affected = (inc_i | inc_j) - shared
 
-            # Reject collapses that invert or crush adjacent triangles
-            flipped = False
-            px, py, pz = pos
-            new_normals: dict[int, tuple[float, float, float]] = {}
-            for fi in affected:
-                a, b, c = int(f[fi, 0]), int(f[fi, 1]), int(f[fi, 2])
-                if (a == i or a == j) + (b == i or b == j) + (c == i or c == j) > 1:
-                    flipped = True
-                    break
-                ax, ay, az = (px, py, pz) if (a == i or a == j) else (float(v[a, 0]), float(v[a, 1]), float(v[a, 2]))
-                bx, by, bz = (px, py, pz) if (b == i or b == j) else (float(v[b, 0]), float(v[b, 1]), float(v[b, 2]))
-                cx, cy, cz = (px, py, pz) if (c == i or c == j) else (float(v[c, 0]), float(v[c, 1]), float(v[c, 2]))
-                ux, uy, uz = bx - ax, by - ay, bz - az
-                wx, wy, wz = cx - ax, cy - ay, cz - az
-                crx = uy * wz - uz * wy
-                cry = uz * wx - ux * wz
-                crz = ux * wy - uy * wx
-                norm_cr = math.sqrt(crx * crx + cry * cry + crz * crz)
-                if norm_cr <= 2.0 * _DEGENERATE_AREA:
-                    flipped = True
-                    break
-                inv_n = 1.0 / norm_cr
-                nnx, nny, nnz = crx * inv_n, cry * inv_n, crz * inv_n
-                fn = face_normals[fi]
-                if nnx * float(fn[0]) + nny * float(fn[1]) + nnz * float(fn[2]) < min_cos_normal:
-                    flipped = True
-                    break
-                new_normals[fi] = (nnx, nny, nnz)
+        # Reject collapses that invert or crush adjacent triangles
+        flipped = False
+        px, py, pz = pos
+        new_normals: dict[int, tuple[float, float, float]] = {}
+        for fi in affected:
+            a, b, c = int(f[fi, 0]), int(f[fi, 1]), int(f[fi, 2])
+            if (a == i or a == j) + (b == i or b == j) + (c == i or c == j) > 1:
+                flipped = True
+                break
+            ax, ay, az = (px, py, pz) if (a == i or a == j) else (float(v[a, 0]), float(v[a, 1]), float(v[a, 2]))
+            bx, by, bz = (px, py, pz) if (b == i or b == j) else (float(v[b, 0]), float(v[b, 1]), float(v[b, 2]))
+            cx, cy, cz = (px, py, pz) if (c == i or c == j) else (float(v[c, 0]), float(v[c, 1]), float(v[c, 2]))
+            ux, uy, uz = bx - ax, by - ay, bz - az
+            wx, wy, wz = cx - ax, cy - ay, cz - az
+            crx = uy * wz - uz * wy
+            cry = uz * wx - ux * wz
+            crz = ux * wy - uy * wx
+            norm_cr = math.sqrt(crx * crx + cry * cry + crz * crz)
+            if norm_cr <= 2.0 * _DEGENERATE_AREA:
+                flipped = True
+                break
+            inv_n = 1.0 / norm_cr
+            nnx, nny, nnz = crx * inv_n, cry * inv_n, crz * inv_n
+            fn = face_normals[fi]
+            if nnx * float(fn[0]) + nny * float(fn[1]) + nnz * float(fn[2]) < _MIN_COS_NORMAL:
+                flipped = True
+                break
+            new_normals[fi] = (nnx, nny, nnz)
 
-            if flipped:
-                continue
+        if flipped:
+            continue
 
-            # Commit collapse j -> i at pos
-            v[i, 0], v[i, 1], v[i, 2] = px, py, pz
-            Q[i] = Q[i] + Q[j]
-            vert_alive[j] = False
-            version[i] += 1
-            total_collapses += 1
+        # Commit collapse j -> i at pos
+        v[i, 0], v[i, 1], v[i, 2] = px, py, pz
+        Q[i] = Q[i] + Q[j]
+        vert_alive[j] = False
+        version[i] += 1
+        total_collapses += 1
 
-            for fi in shared:
-                face_alive[fi] = False
-                active_faces -= 1
+        for fi in shared:
+            face_alive[fi] = False
+            active_faces -= 1
 
-            for fi in inc_j - shared:
-                for k in range(3):
-                    if f[fi, k] == j:
-                        f[fi, k] = i
-                vert_faces[i].add(fi)
-            vert_faces[j].clear()
+        for fi in inc_j - shared:
+            for k in range(3):
+                if f[fi, k] == j:
+                    f[fi, k] = i
+            vert_faces[i].add(fi)
+        vert_faces[j].clear()
 
-            for fi, nn in new_normals.items():
-                face_normals[fi] = nn
+        for fi, nn in new_normals.items():
+            face_normals[fi] = nn
 
-            for w in neighbors_of(i):
-                a, b = (i, w) if i < w else (w, i)
-                c_val, p_val = _optimal_collapse_target(Q[a] + Q[b], v[a], v[b])
-                heapq.heappush(heap, (c_val, int(version[a]), int(version[b]), a, b, p_val))
+        for w in neighbors_of(i):
+            a, b = (i, w) if i < w else (w, i)
+            c_val, p_val = _optimal_collapse_target(Q[a] + Q[b], v[a], v[b])
+            heapq.heappush(heap, (c_val, int(version[a]), int(version[b]), a, b, p_val))
 
     kept_f = f[face_alive]
     result = Mesh.from_indexed(v, kept_f, name=mesh.name, weld=False)

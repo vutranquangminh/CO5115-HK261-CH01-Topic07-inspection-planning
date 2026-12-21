@@ -137,12 +137,11 @@ def _sample_normal_offset(
         t_sel = tris[f_idx]
         q = t_sel[:, 0] + r1[:, None] * (t_sel[:, 1] - t_sel[:, 0]) + r2[:, None] * (t_sel[:, 2] - t_sel[:, 0])
 
-        # Perturb outward normal within ~20 deg cone so viewpoints cover multiple nearby faces
+        # Jitter the outward normal; a direction more than acos(0.35), about 69.5 deg, from it is reset to the normal
         jitter = rng.normal(scale=0.25, size=(batch, 3))
         out_dir = m.normals[f_idx] + jitter
         out_norm = np.linalg.norm(out_dir, axis=1, keepdims=True)
         out_dir = np.where(out_norm > 1e-9, out_dir / out_norm, m.normals[f_idx])
-        # Keep strictly on the outward side of the triangle plane
         flip = np.einsum("ij,ij->i", out_dir, m.normals[f_idx]) < 0.35
         out_dir[flip] = m.normals[f_idx][flip]
 
@@ -317,7 +316,10 @@ def make_face_sampler(
 ) -> Callable[[int, int, np.random.Generator], np.ndarray]:
     """Build a ``sample_fn(face_idx, n, rng) -> (n, 5)`` compatible with ``bircher.bircher_plan``.
 
-    Every returned viewpoint is verified against all four visibility checks for ``face_idx``.
+    Every returned row is verified against all four visibility checks for ``face_idx``. The sampler
+    returns ``k <= n`` rows: ``k = 0`` means no viewpoint that sees the face was found in 30 rounds
+    (the face is uncoverable from outside the structure, e.g. a downward face above the ground), and the
+    caller has to skip it.
     """
     m = as_mesh_preserving_faces(mesh)
     camera = Camera.from_spec(cam)
@@ -375,13 +377,8 @@ def make_face_sampler(
                 collected.append(take)
                 needed -= len(take)
 
-        if needed > 0:
-            # Fallback: tight ray along outward normal at min safe distance
-            fallback_d = max(camera.d_min * 1.05, clearance)
-            pos_fb = c + fallback_d * nrm
-            yp_fb = direction_to_yaw_pitch((c - pos_fb)[None, :])[0]
-            fb = np.tile(np.array([pos_fb[0], pos_fb[1], pos_fb[2], yp_fb[0], yp_fb[1]]), (needed, 1))
-            collected.append(fb)
+        if not collected:
+            return np.zeros((0, 5), dtype=np.float64)
         return np.vstack(collected)[:n]
 
     return sample_fn
