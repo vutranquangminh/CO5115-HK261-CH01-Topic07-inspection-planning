@@ -361,7 +361,7 @@ Profiling (cProfile, lazy greedy, n \= 128.000): vòng lặp Python của greedy
 
 ## Kiểm chứng TV2 trên mesh thật và 10 câu hỏi bảo vệ
 
-Các bảng L và U ở trên dùng hình học mô phỏng để kiểm tra thuật toán. Bảng dưới là baseline lịch sử trước PR #15, cần chạy lại sau tích hợp. Đây là benchmark riêng của solver (không phải số liệu pipeline chung). Bảng dùng
+Các bảng L và U ở trên dùng hình học mô phỏng để kiểm tra thuật toán. Bảng dưới là baseline lịch sử trước PR #15; số liệu pipeline sau tích hợp nằm ở bảng cuối mục này. Đây là benchmark riêng của solver (không phải số liệu pipeline chung). Bảng dùng
 `geometry.generate_candidates` và `geometry.visibility_matrix` trên bốn mesh thật.
 Chạy `python -m setcover.real_study` với `configs/setcover_real.json` từ thư mục gốc.
 Mỗi mesh dùng seed 0–29, 120 ứng viên kiểu normal, FOV 90° × 60°, khoảng cách 1–18 m,
@@ -397,10 +397,24 @@ k_lazy − OPT không âm theo định nghĩa, không phải hai phương pháp 
 Các kiểm định giữa các heuristic khác vẫn giữ nguyên. Nếu thiếu chứng nhận ILP,
 summary vẫn được lưu nhưng lệnh báo lỗi; không dùng nhóm thiếu để kết luận toàn bộ.
 Tệp real_manifest.json lưu cấu hình và SHA-256 của các tệp nguồn geometry.
-Kết quả pipeline chung phải chạy riêng bằng
-`python -m setcover.real_study --pipeline-config configs/pipeline.yaml`
-sau khi cấu hình được thống nhất, dùng đúng prepare_instance, seed, τ và budget_seconds
-của pipeline; hiện chưa có số liệu tích hợp cuối cùng.
+Kết quả pipeline chung (sau PR #15) chạy bằng
+`python -m setcover.real_study --pipeline-config configs/pipeline.yaml`,
+dùng đúng prepare_instance, seed 0–29, τ = 0,95 và budget_seconds của pipeline làm giới hạn thời gian ILP.
+Tập ứng viên theo cấu hình pipeline nên khác bảng baseline ở trên; không so trực tiếp hai bảng.
+Chạy ngày 22/12/2026 trên nhánh #18 đã merge main (gồm #15), môi trường như trên.
+
+| Mesh | Chứng nhận ILP / LP | Tỷ lệ thấy được | Phủ toàn mesh (lazy) | k lazy | k ILP | Cận LP | Gap (%) | Có thể / Đạt |
+|---|---|---|---|---|---|---|---|---|
+| hoa_hakanaia | 30/30, 30/30 | 0.9916 [0.9866, 0.9957] | 0.9488 [0.9442, 0.9550] | 14.000 [14.000, 15.000] | 13.000 [13.000, 13.000] | 12.409 [12.105, 12.681] | 8.333 [7.692, 15.385] | 30 / 13 |
+| BigBen | 30/30, 30/30 | 0.9956 [0.9935, 0.9976] | 0.9473 [0.9457, 0.9490] | 80.000 [77.250, 81.000] | 73.000 [72.000, 74.000] | 71.358 [70.606, 72.763] | 8.511 [7.131, 9.722] | 30 / 3 |
+| solarPlant | 30/30, 30/30 | 0.9892 [0.9856, 0.9964] | 0.9461 [0.9389, 0.9533] | 39.000 [37.000, 40.750] | 35.500 [35.000, 36.750] | 34.203 [33.712, 35.401] | 8.824 [5.927, 11.429] | 30 / 9 |
+| mbs_3k | 30/30, 30/30 | 0.9424 [0.9394, 0.9465] | 0.8953 [0.8928, 0.8995] | 150.000 [148.250, 154.000] | 139.000 [137.000, 141.750] | 137.190 [134.584, 139.506] | 8.992 [7.273, 10.277] | 2 / 0 |
+
+Cả 120 trường hợp có chứng nhận tối ưu ILP và LP trong giới hạn thời gian của pipeline, nên mọi gap đều so với tối ưu đã chứng minh.
+Trung vị gap của lazy so với tối ưu là 8 đến 9%, nhỏ hơn nhiều so với cận H(n). τ áp dụng trên phần thấy được:
+trên mbs_3k chỉ 94,2% diện tích thấy được từ tập ứng viên, nên mục tiêu 95% toàn mesh chỉ khả thi ở 2/30 seed
+và không seed nào đạt. Đây là giới hạn của hình học và tập ứng viên, không phải lỗi solver.
+
 Không suy rộng sang các cảnh khác. Greedy không giới hạn thời gian; ILP và LP
 mỗi phương pháp có giới hạn riêng. Không kết luận về tốc độ từ các số này.
 
