@@ -14,12 +14,15 @@ Per seed:
 
 Two workarounds for known bugs of other modules, applied here only (review of 10/12, T3):
   1. BigBen is not watertight (its base is open), so routing's interior fill leaks. The grid
-     gets a ground slab (z <= base + radius) and scipy's binary_fill_holes, which closes the
+     gets a ground slab (z <= base + 1.37 m) and scipy's binary_fill_holes, which closes the
      interior because the only hole is the base.
-  2. make_face_sampler pads with unchecked rows and allows underground points, so every sample
-     is re-checked: above the ground slab, in a free voxel, and seeing its triangle.
-The UAV radius is INFLATE plus the voxel half-diagonal (routing's conservative=True), because
-routing ignores inflate < res. Triangles with no valid sample are dropped and counted.
+  2. Before PR #15, make_face_sampler padded its output with unchecked rows and allowed points
+     under the ground. Every sample is still re-checked (above the ground slab, in a free voxel,
+     seeing its triangle), kept as a defensive check now that the sampler returns checked rows.
+The grid uses routing's conservative=True: a cell is blocked when its centre is within
+INFLATE + sqrt(3) * RES = 2.23 m of a solid cell centre, so every free cell keeps a true
+clearance of at least INFLATE = 0.5 m. The ground slab is INFLATE + sqrt(3)/2 * RES = 1.37 m
+thick. Triangles with no valid sample are dropped and counted.
 """
 from __future__ import annotations
 
@@ -40,10 +43,10 @@ from routing.voxels import VoxelGrid
 from setcover import set_cover
 from tsp import solve_tour, tour_length
 from tsp.routing_study import check_D
-from tsp.study import environment, summarize, write_csv
+from tsp.study import environment, holm, summarize, write_csv
 
 MESH = "data/meshes/BigBen.stl"
-RES, INFLATE = 1.0, 0.5            # m; effective radius INFLATE + sqrt(3)/2 * RES = 1.37 m
+RES, INFLATE = 1.0, 0.5            # m; guaranteed clearance INFLATE (conservative grid)
 N_SAMPLES = 30                     # resampling candidates per triangle and round
 N_CANDIDATES = 1000                # two-phase candidate pool
 PROBE = 60                         # draws used to decide whether a triangle is coverable
@@ -59,8 +62,7 @@ def world():
     grid = build_voxels(m, RES, INFLATE, conservative=True)
     lo, hi = m.vertices.min(0), m.vertices.max(0)
     grid = grid.expanded_to(np.array([lo - 12.0, hi + 12.0]))   # d_max = 10 m, all samples inside
-    radius = INFLATE + np.sqrt(3) / 2 * RES
-    ground = lo[2] + radius
+    ground = lo[2] + INFLATE + np.sqrt(3) / 2 * RES   # slab thickness 1.37 m
     zc = grid.origin[2] + (np.arange(grid.shape[2]) + 0.5) * RES
     blocked = grid.blocked.copy()
     blocked[:, :, zc <= ground] = True
@@ -101,7 +103,7 @@ def sample_fn(f, n, rng):
         if len(out):
             break
         rows = world()["tv1_sampler"](f, PROBE, rng)
-        out = rows[valid(rows, [f] * PROBE)]
+        out = rows[valid(rows, [f] * len(rows))]
     if not len(out):
         raise RuntimeError(f"no valid viewpoint for triangle {f} after {20 * n + 10 * PROBE} draws")
     return out[:n]
@@ -110,8 +112,12 @@ def sample_fn(f, n, rng):
 def coverable_faces():
     """Triangles with at least one valid sample among PROBE draws of TV1's sampler."""
     rng = np.random.default_rng(12345)
-    return [f for f in range(len(world()["mesh"].faces))
-            if valid(world()["tv1_sampler"](f, PROBE, rng), [f] * PROBE).any()]
+    faces = []
+    for f in range(len(world()["mesh"].faces)):
+        rows = world()["tv1_sampler"](f, PROBE, rng)  # may return fewer than PROBE rows
+        if valid(rows, [f] * len(rows)).any():
+            faces.append(f)
+    return faces
 
 
 def run_seed(job):
@@ -188,7 +194,8 @@ def main():
     w = world()
     faces = coverable_faces()
     print(f"BigBen: {len(w['mesh'].faces)} triangles, {len(faces)} coverable (dropped "
-          f"{len(w['mesh'].faces) - len(faces)}); res {RES} m, radius {INFLATE + np.sqrt(3) / 2 * RES:.2f} m, "
+          f"{len(w['mesh'].faces) - len(faces)}); res {RES} m, clearance >= {INFLATE} m (conservative, "
+          f"blocked within {INFLATE + np.sqrt(3) * RES:.2f} m of solid cell centres), "
           f"ground slab z <= {w['ground']:.2f}, {w['n_filled']} interior cells filled; "
           f"seeds 0..{a.seeds - 1}, n_iter {a.n_iter}, {N_SAMPLES} samples, LKH SEED = seed + 1", flush=True)
 
@@ -202,12 +209,21 @@ def main():
             "two_phase_doubletree", "two_phase_k", "two_phase_coverage", "bircher_iters", "bircher_time"]
     summarize(flat, [], cols, a.out / "bigben_summary.csv")
     from scipy.stats import wilcoxon
+    med = lambda key: np.median([r[key] for r in recs])
+    print("\n== not the same problem: different k, coverage and budget (median over seeds) ==")
+    print(f"  bircher:   k {med('k_bircher'):.0f}, coverage 1 of the coverable area, "
+          f"{med('bircher_iters'):.0f} cost_fn calls (one {med('k_bircher'):.0f} x {med('k_bircher'):.0f} D each), "
+          f"time {med('bircher_time') / 60:.1f} min")
+    print(f"  two-phase: k {med('two_phase_k'):.1f}, coverage {med('two_phase_coverage'):.4f}, 1 D, "
+          f"time {np.median([r['two_phase_setup_time'] + r['two_phase_lkh_time'] for r in recs]) / 60:.1f} min "
+          f"(candidates, Vis, set cover, D, LKH)")
     b = np.array([r["bircher_length"] for r in recs])
-    print("\n== paired two-sided Wilcoxon over seeds (tour length, m) ==")
-    for meth in ("lkh", "2opt"):
-        x = np.array([r[f"two_phase_{meth}"] for r in recs])
+    tests = [(meth, np.array([r[f"two_phase_{meth}"] for r in recs])) for meth in ("lkh", "2opt")]
+    p = [wilcoxon(b, x).pvalue for _, x in tests]
+    print("\n== tour length (m): paired two-sided Wilcoxon over seeds, Holm over the 2 tests ==")
+    for (meth, x), pv, ph in zip(tests, p, holm(p)):
         print(f"  bircher vs two-phase {meth}: median {np.median(b):.1f} vs {np.median(x):.1f}, "
-              f"bircher shorter on {(b < x).sum()}/{len(b)}, p = {wilcoxon(b, x).pvalue:.2g}")
+              f"bircher shorter on {(b < x).sum()}/{len(b)}, p = {pv:.2g}, p_holm = {ph:.2g}")
     gaps = {m: [r[f"two_phase_{m}"] / r["two_phase_lkh"] - 1 for r in recs] for m in TOUR_METHODS}
     print("\n== phase-2 gap on the two-phase D of BigBen, to LKH: median [Q1, Q3] % ==")
     for m, g in gaps.items():
