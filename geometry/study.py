@@ -611,6 +611,55 @@ def run_inside_check(cfg: dict[str, Any], out_dir: Path, offset: float = 0.05) -
     return rows
 
 
+def run_validate(cfg: dict[str, Any], out_dir: Path) -> list[dict[str, Any]]:
+    """Check the chosen density on the reporting seeds: ILP status and coverage as the pipeline builds them.
+
+    This reports, it does not tune: the density in the config stays whatever the tuning seeds chose.
+    """
+    from experiments.runner import default_stages, prepare_instance
+    from setcover import set_cover
+
+    stages = default_stages()
+    seeds = list(range(cfg["seeds"])) if isinstance(cfg["seeds"], int) else list(cfg["seeds"])
+    run_cfg = {**cfg, "cache_dir": None}
+    tau, limit = cfg["tau"], cfg.get("budget_seconds", 10)
+    rows: list[dict[str, Any]] = []
+    for mesh_cfg in cfg["meshes"]:
+        for seed in seeds:
+            inst = prepare_instance(mesh_cfg, seed, run_cfg, stages)
+            seen = np.asarray(inst.vis.sum(axis=1)).ravel() > 0
+            coverable = float(inst.areas[seen].sum() / inst.areas.sum())
+            ilp: dict[str, Any] = {}
+            try:
+                size = len(set_cover(inst.vis, inst.areas, tau, "ilp", counters=ilp, time_limit=limit))
+            except RuntimeError:
+                size = float("nan")
+            rows.append({
+                "mesh": mesh_cfg["name"], "seed": seed, "candidates": len(inst.cands), "coverable": coverable,
+                # tau is relative to the coverable area, so this is the share of the whole surface at the target
+                "total_at_tau": tau * coverable,
+                "greedy_size": _greedy_cover_size(inst.vis, inst.areas, tau), "ilp_size": size,
+                "ilp_status": ilp.get("ilp_status", "no_solution"), "ilp_bound": ilp.get("ilp_bound", float("nan")),
+            })
+        print(f"{mesh_cfg['name']}: {len(seeds)} seeds validated", flush=True)
+    _write_csv(out_dir / "validation.csv", rows)
+
+    summary: list[dict[str, Any]] = []
+    for mesh_cfg in cfg["meshes"]:
+        g = [r for r in rows if r["mesh"] == mesh_cfg["name"]]
+        cov = median_iqr([r["coverable"] for r in g])
+        summary.append({
+            "mesh": mesh_cfg["name"], "seeds": len(g), "candidates": g[0]["candidates"],
+            "coverable_median": cov["median"], "coverable_q1": cov["q1"], "coverable_q3": cov["q3"],
+            "total_at_tau_median": float(np.median([r["total_at_tau"] for r in g])),
+            "greedy_size_median": float(np.median([r["greedy_size"] for r in g])),
+            "ilp_size_median": float(np.nanmedian([r["ilp_size"] for r in g])),
+            "ilp_optimal_runs": sum(r["ilp_status"] == "optimal" for r in g),
+        })
+    _write_csv(out_dir / "validation_summary.csv", summary)
+    return summary
+
+
 def run_export_cache(cfg: dict[str, Any]) -> int:
     """Run the runner's own ``prepare_instance`` for every (mesh, seed); it writes the Vis cache."""
     from experiments.runner import _run_cache_dir, default_stages, prepare_instance
@@ -645,11 +694,11 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Run TV1 geometry empirical studies.")
     parser.add_argument(
         "command",
-        choices=["all", "scaling", "profiling", "ablation", "simplification", "density", "inside", "export-cache"],
+        choices=["all", "scaling", "profiling", "ablation", "simplification", "density", "validate", "inside", "export-cache"],
         help="Study stage to run.",
     )
     parser.add_argument("--config", default="configs/geometry_study.json",
-                        help="JSON study config; density, inside and export-cache take configs/pipeline.yaml.")
+                        help="JSON study config; density, validate, inside and export-cache take configs/pipeline.yaml.")
     parser.add_argument("--seeds", type=int, default=10, help="Seeds per density for the density command.")
     parser.add_argument("--seed-start", type=int, default=TUNING_SEED_START, help="First tuning seed of density.")
     parser.add_argument("--out", default=None, help="Output directory (defaults to config['out']).")
@@ -679,6 +728,9 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "density":
         res = run_density(cfg, out_dir, seeds=args.seeds, seed_start=args.seed_start)
         print("Density choice:", json.dumps(res["choice"]))
+    if args.command == "validate":
+        for r in run_validate(cfg, out_dir):
+            print(r)
     if args.command == "inside":
         for r in run_inside_check(cfg, out_dir):
             print(r)

@@ -33,8 +33,9 @@ work counts (`rays_cast`, `bvh_node_visits`, `ray_tri_tests`, `proposals`, `reje
   the benchmark STLs although none of them is watertight. Faces need outward normals. `generate_candidates` keeps
   cameras above `z_min`; `"auto"` (default) is the lowest vertex plus `clearance`, the same ground as
   `routing.build_voxels(ground="auto")`. `z_min=None` removes the ground.
-- **Coincident faces:** `load_mesh` drops faces that share the same three vertices (`mbs_3k.stl` has 25 back-to-back pairs,
-  so it loads with 2,449 faces, not 2,499).
+- **Coincident faces:** `load_mesh` drops extra copies of a face with the same orientation. Opposite orientations are
+  both kept, because a thin wall is inspected from each side (`mbs_3k.stl` has 25 such pairs); coverage counts the area
+  of both sides.
 - **Bircher helper:** `make_face_sampler(mesh, cam)` returns `sample_fn(face_idx, n, rng)`
   whose rows all pass the four visibility checks on `face_idx`. It returns `k <= n` rows and `k = 0` when no
   such viewpoint was found, so the caller must handle an empty result.
@@ -43,8 +44,10 @@ work counts (`rays_cast`, `bvh_node_visits`, `ray_tri_tests`, `proposals`, `reje
 
 ```bash
 python -m pytest -q tests/test_geometry.py
-# density sweep: coverable area and set-cover size against candidates per m2 (about 10 minutes)
+# density sweep on tuning seeds 100-109: coverable area and set-cover size against candidates per m2 (about 10 minutes)
 python -m geometry.study density --config configs/pipeline.yaml --out results/tv1 --seeds 10
+# ILP status and coverage of the pipeline config on its reporting seeds (a few minutes)
+python -m geometry.study validate --config configs/pipeline.yaml --out results/tv1
 # mesh edge defects and the winding-number test on points 5 cm off every face (seconds)
 python -m geometry.study inside --config configs/pipeline.yaml --out results/tv1
 # scaling, profiling, 30-seed ablation and QEM levels (the ablation reads configs/pipeline.yaml)
