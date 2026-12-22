@@ -18,7 +18,7 @@ D = distance_matrix(points, voxels)                 # (k, k), symmetric, metric-
 
 How a distance is computed: a pair in direct line of sight gets the Euclidean distance. Any other pair gets a grid
 path shortened by string pulling. Those lengths are heuristic and can break the triangle inequality, so the matrix
-always goes through the metric closure. Every closed entry is still a chain of real legs, so it stays flyable.
+always goes through the metric closure. Each closed entry represents a chain of legs in the voxel model.
 With `smooth=False` the distances are exact shortest paths on the grid, which already form a metric; the closure then
 changes nothing, and a unit test checks that.
 
@@ -32,8 +32,20 @@ Optional keywords of `distance_matrix`:
 
 A point closer to the surface than the UAV radius is moved to the nearest free cell and counted in `n_snapped`.
 
-Clearance is measured between cell centres, so it can be short by up to `sqrt(3) * res`.
-`build_voxels(..., conservative=True)` adds that slack to the inflation.
+The experiment runner filters viewpoints with `voxels.is_free(cands)` before visibility.
+It rejects a distance result if any selected camera was snapped.
+
+The floor defaults to the minimum mesh z plus the UAV radius, including outside
+the original grid. Set `ground` to a world z value or `None` for a suspended object.
+Closed components are filled. For open meshes four odd votes among six axial
+rays also mark a cell as solid. Each ray counts contiguous runs of surface cells.
+This heuristic can miss wide gaps or close narrow passages. It provides a grid
+approximation, not a certificate of clearance on the continuous mesh.
+
+For positive radii, the distance transform threshold adds half a voxel diagonal
+to `inflate`. Conservative mode adds a full diagonal. A warning highlights radii
+smaller than one cell. Inspect `n_surface`, `n_solid`, `n_inflated` (before the floor)
+and `n_enclosed` (isolated air after inflation) separately in `grid.stats`.
 
 Complexity, for k points and N free cells: O(k^2) sight checks; O(k N log N) for Dijkstra per source, up to
 O(k^2 N log N) for A* per pair; O(k^3) for the closure.

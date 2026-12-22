@@ -257,3 +257,43 @@ def test_single_point_and_unknown_method():
     assert distance_matrix(np.array([[3.0, 0.0, 0.0]]), grid).tolist() == [[0.0]]
     with pytest.raises(ValueError):
         distance_matrix(np.zeros((2, 3)) + 5, grid, method="bfs")
+
+
+def test_bigben_interior_clearance_and_ground_survive_expansion():
+    from geometry import load_mesh
+
+    mesh = load_mesh("data/meshes/BigBen.stl")
+    grid = build_voxels(mesh, 0.5, 0.4)
+    lo, hi = mesh.vertices.min(0), mesh.vertices.max(0)
+    centre = (lo + hi) / 2
+    probes = np.tile(centre, (10, 1))
+    probes[:, 2] = np.linspace(lo[2] + 1, centre[2], 10)
+    assert not grid.is_free(probes).any()
+    assert grid.stats["n_solid"] > grid.stats["n_surface"]
+    far = lo - [10, 10, 1]
+    assert not grid.is_free(far)[0]
+    assert not grid.expanded_to([far]).is_free(far)[0]
+    assert grid.stats["n_inflated"] > 0
+
+
+def test_subvoxel_radius_expands_obstacle_without_ground():
+    bare = build_voxels(box(), 0.5, 0, ground=None)
+    fat = build_voxels(box(), 0.5, 0.3, ground=None)
+    assert fat.stats["n_blocked"] > bare.stats["n_blocked"]
+
+
+def test_mbs_rejects_pocket_isolated_by_inflation():
+    from geometry import load_mesh
+
+    grid = build_voxels(load_mesh("data/meshes/mbs_3k.stl"), 2., 0.4)
+    # Both camera positions from seed 15 were disconnected from exterior air.
+    assert not grid.is_free([[-3.761, 2.266, 6.519], [-4.011, 1.513, 7.219]]).any()
+    assert grid.stats["n_enclosed"] > 0
+
+
+def test_open_tower_without_roof_or_base():
+    tower = box((4., 4., 10.))
+    tower.update_faces(abs(tower.face_normals[:, 2]) < 0.5)
+    grid = build_voxels(tower, 0.25, 0.)
+    assert not grid.is_free([[0, 0, 0], [0, 0, -6]]).any()
+    assert grid.is_free([[3, 0, 0], [0, 0, 6]]).all()

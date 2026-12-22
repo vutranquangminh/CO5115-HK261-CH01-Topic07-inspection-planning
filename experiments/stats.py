@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import math
-import warnings
 from itertools import combinations
 
 import numpy as np
@@ -53,29 +52,49 @@ def wilcoxon_signed_rank(a, b) -> tuple[float, float]:
     a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
     if a.shape != b.shape:
         raise ValueError("paired samples must have the same length")
-    if np.allclose(a, b):
+    d = a - b
+    if d.ndim != 1 or not np.isfinite(d).all():
+        raise ValueError("expected finite one-dimensional samples")
+    d = d[d != 0]
+    if not len(d):
         return 0.0, 1.0
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        result = sps.wilcoxon(a, b, zero_method="wilcox", alternative="two-sided")
-    return float(result.statistic), float(result.pvalue)
+    if len(d) > 100:
+        result = sps.wilcoxon(d, method="asymptotic")
+        return float(result.statistic), float(result.pvalue)
+    # Twice the midranks are integers even with ties. Count sign assignments
+    # by subset sum in O(n^3) time / O(n^2) space, using arbitrary precision.
+    ranks = (2 * sps.rankdata(abs(d))).astype(int)
+    tail = int(min(ranks[d > 0].sum(), ranks[d < 0].sum()))
+    counts = [1] + [0] * tail
+    for rank in ranks:
+        for i in range(tail, rank - 1, -1):
+            counts[i] += counts[i - rank]
+    return tail / 2, min(1., 2 * sum(counts) / 2**len(d))
 
 
 def pairwise_wilcoxon(samples: dict, alpha: float = 0.05) -> list[dict]:
     """Every pair of methods compared on the same instances, Holm-corrected.
 
     ``samples`` maps a method name to its values, aligned so that index i of every
-    method is the same instance (same mesh and seed).
+    method is the same instance (same mesh and seed). Seed-keyed mappings
+    use the intersection of keys for each comparison.
     """
     rows = []
     for a, b in combinations(samples, 2):
-        xa, xb = np.asarray(samples[a], dtype=float), np.asarray(samples[b], dtype=float)
+        left, right = samples[a], samples[b]
+        if isinstance(left, dict):
+            keys = sorted(left.keys() & right.keys())
+            if not keys:
+                continue
+            left, right = [left[k] for k in keys], [right[k] for k in keys]
+        xa, xb = np.asarray(left, dtype=float), np.asarray(right, dtype=float)
         statistic, p = wilcoxon_signed_rank(xa, xb)
         rows.append(
             {
                 "a": a,
                 "b": b,
-                "n": len(xa),
+                "n": int(np.count_nonzero(xa != xb)),
+                "n_pairs": len(xa),
                 "median_diff": float(np.median(xa - xb)),
                 "statistic": statistic,
                 "p": p,
