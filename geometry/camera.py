@@ -6,7 +6,7 @@ Conventions (resolving docs/03-pipeline-and-data.md section 5):
   - ``pitch`` in ``[-pi/2, pi/2]`` is elevation from the XY plane toward +Z.
   - Optical axis: ``d = (cos(pitch)*cos(yaw), cos(pitch)*sin(yaw), sin(pitch))``.
   - Zero-roll camera basis: ``right = normalize(d x e_z)``, ``up = right x d``
-    (with ``e_x`` fallback at the +/-Z poles).
+    (with ``e_y`` fallback at the +/-Z poles).
   - Rectangular frustum by default (``fov_h_deg=90``, ``fov_v_deg=60``), or symmetric
     cone when ``fov_deg`` is given without horizontal/vertical FOVs.
 """

@@ -24,7 +24,7 @@ A YAML file; `configs/runner_smoke.yaml` is a complete example.
 | `tau` | Coverage target passed to `set_cover` |
 | `alpha` | Significance level after Holm correction (default 0.05) |
 | `measure_memory` | `true` to record peak memory with tracemalloc (default `false`) |
-| `candidates` | `n` and `mode`, passed to `generate_candidates` |
+| `candidates` | `n` and `mode`, passed to `generate_candidates`; with `density` (candidates per m2 of surface) the count is `max(n, ceil(density * area))` |
 | `camera` | Passed unchanged to `visibility_matrix` as `cam` |
 | `voxels` | `res` and `inflate`, passed to `build_voxels` |
 | `distance` | Optional keywords for `distance_matrix`, for example `method` and `smooth` |

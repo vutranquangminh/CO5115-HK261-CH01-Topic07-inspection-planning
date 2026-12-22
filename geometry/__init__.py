@@ -8,7 +8,7 @@ Frozen functions:
 from .bvh import BVH, bruteforce_any_hit_before
 from .cache import load_visibility_cache, save_visibility_cache, visibility_cache_path
 from .camera import Camera, camera_basis, direction_to_yaw_pitch, yaw_pitch_to_direction
-from .candidates import generate_candidates, is_inside_mesh, make_face_sampler
+from .candidates import candidate_count, generate_candidates, is_inside_mesh, make_face_sampler
 from .mesh import Mesh, load_mesh, simplify_mesh, write_binary_stl
 from .visibility import visibility_matrix
 
@@ -17,6 +17,7 @@ __all__ = [
     "Camera",
     "Mesh",
     "bruteforce_any_hit_before",
+    "candidate_count",
     "camera_basis",
     "direction_to_yaw_pitch",
     "generate_candidates",
