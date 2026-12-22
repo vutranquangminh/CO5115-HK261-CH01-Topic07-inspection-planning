@@ -53,8 +53,11 @@ def cpu_name() -> str:
         return winreg.QueryValueEx(key, "ProcessorNameString")[0].strip()
     if sys.platform == "darwin":  # platform.processor() only gives "arm" or "i386" on macOS
         import subprocess
-        return subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True,
-                              text=True).stdout.strip() or platform.machine()
+        try:
+            return subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True,
+                                  text=True).stdout.strip() or platform.machine()
+        except OSError:
+            return platform.machine() or "unknown"
     try:
         with open("/proc/cpuinfo") as f:
             return next(l.split(":", 1)[1].strip() for l in f if l.startswith("model name"))
