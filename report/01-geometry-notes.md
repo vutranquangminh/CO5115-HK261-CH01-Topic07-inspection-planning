@@ -149,15 +149,17 @@ Hướng đẩy ra ngoài được nhiễu hóa nhẹ $`\tilde{\mathbf{n}} = (\m
 
 * **`hybrid` (50% `normal` + 50% `uniform`):** kết hợp $`\lceil n/2 \rceil`$ mẫu `normal` (đảm bảo phủ các góc khuất để giữ $`A_{\mathrm{cov}}`$ cao) với $`\lfloor n/2 \rfloor`$ mẫu `uniform` (tăng số mặt nhìn thấy đồng thời ở vùng thoáng), sau đó hoán vị ngẫu nhiên theo `seed`.
 
-**Loại bỏ ứng viên nằm trong vật thể (`is_inside_mesh`):** cả 4 mesh benchmark đều không khép kín (cạnh biên và cạnh non-manifold: BigBen 12 và 0, hoa_hakanaia 11 và 0, mbs_3k 328 và 10, solarPlant 556 và 0, tức tấm mỏng), nên phép đếm số giao điểm chẵn lẻ của một tia (định lý Jordan–Brouwer) không dùng được. Mã dùng **winding number tổng quát** (Jacobson và cộng sự, 2013): với điểm $`\mathbf{p}`$, đặt $`\mathbf{a}, \mathbf{b}, \mathbf{c}`$ là vector từ $`\mathbf{p}`$ tới ba đỉnh của tam giác $`f`$ thì góc đặc có dấu là
+**Loại bỏ ứng viên nằm trong vật thể (`is_inside_mesh`):** cả 4 mesh benchmark đều không khép kín (cạnh biên và cạnh non-manifold: BigBen 12 và 0, hoa_hakanaia 11 và 0, mbs_3k 325 và 48, solarPlant 556 và 0, tức tấm mỏng), nên phép đếm số giao điểm chẵn lẻ của một tia (định lý Jordan–Brouwer) không dùng được. Mã dùng **winding number tổng quát** (Jacobson và cộng sự, 2013): với điểm $`\mathbf{p}`$, đặt $`\mathbf{a}, \mathbf{b}, \mathbf{c}`$ là vector từ $`\mathbf{p}`$ tới ba đỉnh của tam giác $`f`$ thì góc đặc có dấu là
 
 ```math
 \Omega_f(\mathbf{p}) = 2\,\mathrm{atan2}\big(\mathbf{a} \cdot (\mathbf{b} \times \mathbf{c}),\; \lVert\mathbf{a}\rVert\lVert\mathbf{b}\rVert\lVert\mathbf{c}\rVert + (\mathbf{a} \cdot \mathbf{b})\lVert\mathbf{c}\rVert + (\mathbf{b} \cdot \mathbf{c})\lVert\mathbf{a}\rVert + (\mathbf{c} \cdot \mathbf{a})\lVert\mathbf{b}\rVert\big), \qquad w(\mathbf{p}) = \frac{1}{4\pi} \sum_{f \in F} \Omega_f(\mathbf{p}).
 ```
 
-$`w = 1`$ bên trong vật đặc kín có pháp tuyến hướng ra, $`w = 0`$ bên ngoài, và $`w`$ vẫn gần 0 hoặc 1 khi mesh có lỗ nhỏ. Điểm nằm trong vật thể khi $`w \gt 0{,}5`$. Chi phí $`O(P \cdot n)`$ cho $`P`$ điểm, tính theo khối $`P \times n`$ để giới hạn bộ nhớ. Kiểm chứng bằng điểm lệch 5 cm so với trọng tâm mỗi mặt (`python -m geometry.study inside`, `results/tv1/inside_check.csv`, mọi mặt của mesh): điểm lệch ra phía ngoài bị coi là trong ở 0,00%, 0,00%, 0,00% và 0,04% số mặt của `hoa_hakanaia`, `BigBen`, `solarPlant`, `mbs_3k`; điểm lệch vào phía trong được coi là trong ở 100,00%, 100,00%, 27,34% và 88,65% số mặt. `solarPlant` là tấm mỏng hở nên gần như không có phần trong ($`w \approx 0{,}5`$ sát tấm), và phép thử chỉ có tác dụng với 3 mesh còn lại.
+$`w = 1`$ bên trong vật đặc kín có pháp tuyến hướng ra, $`w = 0`$ bên ngoài, và $`w`$ vẫn gần 0 hoặc 1 khi mesh có lỗ nhỏ. Điểm nằm trong vật thể khi $`w \gt 0{,}5`$. Chi phí $`O(P \cdot n)`$ cho $`P`$ điểm, tính theo khối $`P \times n`$ để giới hạn bộ nhớ. Kiểm chứng bằng điểm lệch 5 cm so với trọng tâm mỗi mặt (`python -m geometry.study inside`, `results/tv1/inside_check.csv`, mọi mặt của mesh): điểm lệch ra phía ngoài bị coi là trong ở 0,00%, 0,00%, 0,00% và 0,12% số mặt của `hoa_hakanaia`, `BigBen`, `solarPlant`, `mbs_3k`; điểm lệch vào phía trong được coi là trong ở 100,00%, 100,00%, 27,34% và 86,95% số mặt. `solarPlant` là tấm mỏng hở nên gần như không có phần trong ($`w \approx 0{,}5`$ sát tấm), và phép thử chỉ có tác dụng với 3 mesh còn lại.
 
 **Mặt đất và tính khả thi với routing:** ứng viên phải có $`z \ge z_{\min}`$, mặc định `z_min = "auto"` là đỉnh thấp nhất của mesh cộng `clearance`, cùng định nghĩa mặt đất với `routing.build_voxels(ground="auto")`; `z_min = None` bỏ ràng buộc cho vật thể lơ lửng. Tham số `is_free(points) -> bool` nhận thêm một vị từ khả thi, ví dụ `voxels.is_free` của `routing/`: đề xuất bị loại được thay bằng đề xuất mới (vị từ rẻ chạy trước phép tính winding number), nên kết quả luôn đúng $`n`$ ứng viên khả thi thay vì bị lọc bớt sau đó. Số ứng viên theo diện tích: `candidate_count(mesh, density, floor) = max(floor, ceil(density · A))`.
+
+**Mặt trùng và mẫu số của độ phủ:** `load_mesh` chỉ bỏ bản sao **cùng chiều** của một mặt. Hai mặt cùng ba đỉnh nhưng ngược chiều (vách hoặc cánh mỏng, `mbs_3k.stl` có 25 cặp) được giữ cả hai vì mỗi phía phải được kiểm tra riêng; hai mặt này triệt tiêu nhau trong winding number. Mẫu số $`A`$ của mọi tỷ lệ độ phủ là tổng diện tích mọi mặt còn lại, tính cả hai phía của cặp đó.
 
 ### 4.2 Giản lược mesh bằng Quadric Error Metric (`geometry/mesh.py`)
 
@@ -193,7 +195,7 @@ Khi truy vấn che khuất cho $`R`$ tia (`any_hit_before`), thay vì lặp tu�
 | :---- | :---- | :---- | :---- | :---- |
 | Nạp & hàn đỉnh STL/OBJ | $`O(n \log n)`$ | $`O(n \log n)`$ | $`O(n)`$ | Mảng khóa đỉnh lượng tử hóa + sắp xếp từ điển |
 | Giản lược QEM ($`C \le n`$ phép co) | $`O(n \log n)`$ (khi bậc đỉnh bị chặn $`d_{\max} = O(1)`$) | $`O(n^2 \log n)`$ (khi một đỉnh gộp thành tâm bậc $`O(n)`$) | $`O(n)`$ | Lazy binary min-heap + danh sách mặt kề đỉnh |
-| Dựng cây SAH-BVH (8 thùng) | $`O(n \log n)`$ (cây cân bằng độ sâu $`O(\log n)`$) | $`O(n^2)`$ (khi SAH chia cực lệch $`1 : n-1`$ nhiều tầng) | $`O(n)`$ ($`\le 2n - 1`$ nút; 893 nút cho $`n = 2.449`$ mặt trên `mbs`) | Mảng phẳng liên tiếp (`bbox_min`, `bbox_max`, `left`, `right`, `tri_order`) |
+| Dựng cây SAH-BVH (8 thùng) | $`O(n \log n)`$ (cây cân bằng độ sâu $`O(\log n)`$) | $`O(n^2)`$ (khi SAH chia cực lệch $`1 : n-1`$ nhiều tầng) | $`O(n)`$ ($`\le 2n - 1`$ nút; 899 nút cho $`n = 2.499`$ mặt trên `mbs`) | Mảng phẳng liên tiếp (`bbox_min`, `bbox_max`, `left`, `right`, `tri_order`) |
 | Kiểm tra 1–3 (theo lô $`B = 256`$) | $`O(n \cdot m)`$ | $`O(n \cdot m)`$ | $`O(n \cdot B)`$ | Tensor NumPy kích thước $`n \times B`$ |
 | Kiểm tra 4 **không có BVH** | $`\Theta(R \cdot n)`$ | $`O(n^2 m)`$ | $`O(n)`$ | Duyệt phẳng toàn bộ $`n`$ tam giác Möller–Trumbore |
 | Kiểm tra 4 **có SAH-BVH** | $`O(R \log n)`$ | $`O(R \cdot n)`$ (khi mọi hộp bao AABB chồng khít nhau) | $`O(n + \min(R, P_{\mathrm{pkt}}))`$ | Cây nhị phân AABB + ngăn xếp mặt sóng gói $`P_{\mathrm{pkt}}`$ |
@@ -205,12 +207,14 @@ Khi truy vấn che khuất cho $`R`$ tia (`any_hit_before`), thay vì lặp tu�
 
 ### 6.1 Thiết lập và nguồn dữ liệu
 
-* **Môi trường chạy (`results/tv1/env.json`):** macOS-27.3-arm64-arm-64bit-Mach-O, Python 3.14.7, NumPy 2.5.5, SciPy 1.18.1, chạy đơn luồng; `env.json` ghi cả commit (`b161c7e`) và việc cây làm việc có sạch không (`dirty = true`). Tái lập bằng:
+* **Môi trường chạy (`results/tv1/env.json`):** macOS-27.3-arm64-arm-64bit-Mach-O, Python 3.14.7, NumPy 2.5.5, SciPy 1.18.1, chạy đơn luồng; `env.json` ghi cả commit (`be632c7`) và việc cây làm việc có sạch không (`dirty = false`). `env.json` là của lệnh `all`, mỗi lệnh khác ghi `env_<lệnh>.json` riêng. Tái lập bằng:
   `python -m geometry.study density --config configs/pipeline.yaml --out results/tv1 --seeds 10`,
-  `python -m geometry.study all --config configs/geometry_study.json --out results/tv1` và
+  `python -m geometry.study all --config configs/geometry_study.json --out results/tv1`,
+  `python -m geometry.study validate --config configs/pipeline.yaml --out results/tv1`,
+  `python -m geometry.study inside --config configs/pipeline.yaml --out results/tv1` và
   `python -m geometry.report_tables results/tv1`.
-* **Quy chuẩn đo:** thời gian thực thi lấy trung vị 3 lần chạy liên tiếp khi **tắt** `tracemalloc`; bộ nhớ đỉnh đo ở lượt chạy riêng có bật `tracemalloc` (theo `.agents/skills/verification-before-completion`). Thí nghiệm ngẫu nhiên của ablation chạy đủ **30 seed cố định (`0..29`)** (mật độ ứng viên: 10 seed), báo cáo **trung vị `[Q1; Q3]`** và kiểm định cặp **Wilcoxon signed-rank hai phía chính xác kèm hiệu chỉnh Holm** (`experiments/stats.py`, có xử lý các cặp bằng nhau).
-* **Bộ mesh thử nghiệm (`data/meshes/`):** 4 mesh benchmark từ hai bài báo gốc, cùng bộ với `configs/pipeline.yaml`: `BigBen.stl` (526 mặt, 17,6 × 17,7 × 95,9 m, từ `ethz-asl/StructuralInspectionPlanner`), `solarPlant.stl` (278 mặt, 86,7 × 56,3 × 2,4 m, tấm mỏng hở), `hoa_hakanaia.stl` (225 mặt, 8,4 × 5,2 × 19,5 m) và `mbs_3k.stl` (2.499 mặt trong tệp, **2.449 mặt** sau khi `load_mesh` bỏ 50 mặt trùng; 100,8 × 26,3 × 49,1 m; thu gọn từ `MBS.obj` 85.352 mặt của `HKUST-Aerial-Robotics/FC-Planner`). Các mesh tổng hợp khép kín (`l_building`, `u_building`, `bridge`, hộp, trụ) chỉ còn là fixture của unit test và họ hình trụ của Bảng 1.
+* **Quy chuẩn đo:** thời gian thực thi lấy trung vị 3 lần chạy liên tiếp khi **tắt** `tracemalloc`; bộ nhớ đỉnh đo ở lượt chạy riêng có bật `tracemalloc` (theo `.agents/skills/verification-before-completion`). Thí nghiệm ngẫu nhiên của ablation chạy đủ **30 seed cố định (`0..29`)** (mật độ ứng viên được chọn trên 10 seed tuning `100..109`, tách khỏi seed báo cáo), báo cáo **trung vị `[Q1; Q3]`** và kiểm định cặp **Wilcoxon signed-rank hai phía chính xác kèm hiệu chỉnh Holm** (`experiments/stats.py`, có xử lý các cặp bằng nhau).
+* **Bộ mesh thử nghiệm (`data/meshes/`):** 4 mesh benchmark từ hai bài báo gốc, cùng bộ với `configs/pipeline.yaml`: `BigBen.stl` (526 mặt, 17,6 × 17,7 × 95,9 m, từ `ethz-asl/StructuralInspectionPlanner`), `solarPlant.stl` (278 mặt, 86,7 × 56,3 × 2,4 m, tấm mỏng hở), `hoa_hakanaia.stl` (225 mặt, 8,4 × 5,2 × 19,5 m) và `mbs_3k.stl` (2.499 mặt, giữ nguyên sau `load_mesh`; 100,8 × 26,3 × 49,1 m; thu gọn từ `MBS.obj` 85.352 mặt của `HKUST-Aerial-Robotics/FC-Planner`). Các mesh tổng hợp khép kín (`l_building`, `u_building`, `bridge`, hộp, trụ) chỉ còn là fixture của unit test và họ hình trụ của Bảng 1.
 * **Camera và khả thi:** mục 6.2, 6.3 dùng camera của `geometry_study.json` (frustum $`90^\circ \times 60^\circ`$, $`\theta_{\max} = 60^\circ`$, $`[1{,}0;\, 12{,}0]\,\mathrm{m}`$). Mục 6.4, 6.5 đọc camera, lưới voxel (độ phân giải 2,0 m, bán kính an toàn 0,4 m, mặt đất tự động), $`\tau = 0{,}95`$ và mật độ ứng viên từ `configs/pipeline.yaml`, nên ứng viên được sinh đúng như trong một lần chạy pipeline. Mục 6.6 dùng camera $`[1{,}5;\, 18{,}0]\,\mathrm{m}`$ và 400 ứng viên `hybrid` không qua lưới voxel.
 
 ### 6.2 Kiểm chứng độ phức tạp: BVH so với vét cạn và bộ nhớ CSR
@@ -221,69 +225,79 @@ Bảng 1 đo trên họ hình trụ có nắp khi tăng $`n = \lvert F \rvert`$ 
 
 | Số mặt $`n`$ | Số tia $`R`$ | Vét cạn: thời gian (s) | Vét cạn: phép thử tam giác / tia | BVH: thời gian tổng (s) | BVH: dựng cây (s) | BVH: nút thăm / tia | BVH: phép thử tam giác / tia | Tăng tốc thời gian | Giảm phép thử tam giác | Bộ nhớ đỉnh BVH / Vét cạn (MB) |
 | ----: | ----: | ----: | ----: | ----: | ----: | ----: | ----: | ----: | ----: | ----: |
-| 144 | 1.257 | 0,0067 | 144,0 | 0,0052 | 0,0010 | 6,19 | 4,13 | 1,3x | 34,9x | 2,40 / 6,29 |
-| 196 | 1.674 | 0,0112 | 196,0 | 0,0047 | 0,0012 | 6,66 | 3,87 | 2,4x | 50,6x | 3,27 / 8,53 |
-| 378 | 3.453 | 0,0386 | 378,0 | 0,0096 | 0,0024 | 9,69 | 4,80 | 4,0x | 78,8x | 6,19 / 16,35 |
-| 770 | 7.130 | 0,1559 | 770,0 | 0,0196 | 0,0045 | 11,90 | 5,85 | 8,0x | 131,7x | 12,56 / 33,23 |
-| 1.540 | 14.499 | 0,6082 | 1.540,0 | 0,0406 | 0,0090 | 15,21 | 5,77 | 15,0x | 267,1x | 25,11 / 66,42 |
-| 3.078 | 29.930 | 2,1437 | 3.078,0 | 0,0880 | 0,0193 | 17,77 | 6,25 | 24,4x | 492,2x | 50,11 / 132,77 |
+| 144 | 1.257 | 0,0070 | 144,0 | 0,0039 | 0,0007 | 6,19 | 4,13 | 1,8x | 34,9x | 2,40 / 6,29 |
+| 196 | 1.674 | 0,0115 | 196,0 | 0,0049 | 0,0012 | 6,66 | 3,87 | 2,3x | 50,6x | 3,27 / 8,53 |
+| 378 | 3.453 | 0,0407 | 378,0 | 0,0103 | 0,0025 | 9,69 | 4,80 | 4,0x | 78,8x | 6,19 / 16,35 |
+| 770 | 7.130 | 0,1634 | 770,0 | 0,0206 | 0,0048 | 11,90 | 5,85 | 7,9x | 131,7x | 12,56 / 33,23 |
+| 1.540 | 14.499 | 0,6545 | 1.540,0 | 0,0434 | 0,0097 | 15,21 | 5,77 | 15,1x | 267,1x | 25,11 / 66,42 |
+| 3.078 | 29.930 | 2,2720 | 3.078,0 | 0,0926 | 0,0189 | 17,77 | 6,25 | 24,5x | 492,2x | 50,11 / 132,77 |
 
 **Đối chiếu hệ số góc hồi quy log–log (`results/tv1/scaling_fits.json`) với lý thuyết:**
-* **Theo số mặt $`n`$ (cố định $`m = 200`$, nên số tia $`R \propto n`$):** số phép thử tam giác mỗi tia của vét cạn có hệ số góc **1,000** ($`R^2 = 1,000`$), kéo theo tổng thời gian vét cạn tăng bậc hai với hệ số góc **1,903** ($`R^2 = 1,000`$), khớp $`\Theta(R \cdot n) = \Theta(n^2)`$. Với SAH-BVH, số phép thử tam giác mỗi tia chỉ tăng từ 4,13 lên 6,25 (hệ số góc **0,157** ($`R^2 = 0,886`$); $`R^2`$ thấp hơn các đường khác, nguyên nhân chưa được kiểm chứng) và số nút thăm mỗi tia có hệ số góc **0,357** ($`R^2 = 0,982`$), tức tăng dưới tuyến tính, phù hợp với $`O(\log n)`$; tổng thời gian BVH tăng gần tuyến tính với hệ số góc **0,972** ($`R^2 = 0,984`$), phù hợp với $`O(n \log n)`$. Ở $`n = 3.078`$, BVH giảm **492,2 lần** số phép giao tam giác và chạy nhanh hơn **24,4 lần**.
-* **Theo số ứng viên $`m \in \{100, \dots, 3.200\}`$ trên `mbs` ($`n = 2.449`$, `scaling_views.csv`):** số lượt thăm nút BVH tăng tuyến tính theo $`m`$ với hệ số góc **1,002** ($`R^2 = 0,998`$) và thời gian tính tăng với hệ số góc **0,875** ($`R^2 = 0,988`$). Ở $`m = 3.200`$ ($`7.836.800`$ cặp), mật độ ma trận $`\mathrm{Vis}`$ chỉ là **0,335%** ($`\mathrm{nnz} = 26.227`$): lưu dạng CSR chỉ tốn **137,6 KB** so với **7.653,1 KB** của ma trận đặc (nhỏ hơn **55,6 lần**).
+* **Theo số mặt $`n`$ (cố định $`m = 200`$, nên số tia $`R \propto n`$):** số phép thử tam giác mỗi tia của vét cạn có hệ số góc **1,000** ($`R^2 = 1,000`$), kéo theo tổng thời gian vét cạn tăng bậc hai với hệ số góc **1,914** ($`R^2 = 1,000`$), khớp $`\Theta(R \cdot n) = \Theta(n^2)`$. Với SAH-BVH, số phép thử tam giác mỗi tia chỉ tăng từ 4,13 lên 6,25 (hệ số góc **0,157** ($`R^2 = 0,886`$); $`R^2`$ thấp hơn các đường khác, nguyên nhân chưa được kiểm chứng) và số nút thăm mỗi tia có hệ số góc **0,357** ($`R^2 = 0,982`$), tức tăng dưới tuyến tính, phù hợp với $`O(\log n)`$; tổng thời gian BVH tăng gần tuyến tính với hệ số góc **1,043** ($`R^2 = 0,999`$), phù hợp với $`O(n \log n)`$. Ở $`n = 3.078`$, BVH giảm **492,2 lần** số phép giao tam giác và chạy nhanh hơn **24,5 lần**.
+* **Theo số ứng viên $`m \in \{100, \dots, 3.200\}`$ trên `mbs` ($`n = 2.499`$, `scaling_views.csv`):** số lượt thăm nút BVH tăng tuyến tính theo $`m`$ với hệ số góc **0,993** ($`R^2 = 0,999`$) và thời gian tính tăng với hệ số góc **0,874** ($`R^2 = 0,988`$). Ở $`m = 3.200`$ ($`7.996.800`$ cặp), mật độ ma trận $`\mathrm{Vis}`$ chỉ là **0,329%** ($`\mathrm{nnz} = 26.348`$): lưu dạng CSR chỉ tốn **138,4 KB** so với **7.809,4 KB** của ma trận đặc (nhỏ hơn **56,4 lần**).
 
 ### 6.3 Profiling và phễu lọc 4 kiểm tra (`results/tv1/profiling.json`)
 
-Chạy `cProfile` trên `mbs` ($`n = 2.449`$ mặt, $`m = 800`$ ứng viên `hybrid`, tổng cộng $`1.959.200`$ cặp $`(f, v)`$):
-* **Phân rã thời gian từng bước (tổng 0,400 s):** nạp mesh 2,8 ms (0,7%), dựng SAH-BVH 893 nút 16,5 ms (4,1%), sinh 800 ứng viên kèm loại điểm trong vật thể và dưới đất 235,9 ms (58,9%, 164 trong 3200 đề xuất rơi vào lòng công trình), và tính ma trận `visibility_matrix` 145,1 ms (36,2%). Bước sinh ứng viên (gồm phép winding number) chậm hơn bước tính $`\mathrm{Vis}`$ ở cỡ này; chưa tách riêng phần winding number.
-* **Hiệu quả của phễu lọc 4 bước:** từ $`1.959.200`$ cặp ban đầu, Kiểm tra 1 (tầm xa) giữ lại $`108.010`$ cặp (**5,51%**); Kiểm tra 2 (frustum $`90^\circ \times 60^\circ`$) giảm còn $`31.607`$ cặp (**1,61%**); Kiểm tra 3 (góc tới $`\le 60^\circ`$) giảm còn đúng **8.732 tia (0,45%)**. Nhờ đặt Kiểm tra 4 ở cuối, **99,55% số cặp đã bị loại bằng đại số tuyến tính $`O(1)`$ trước khi bắn tia**. Trong 8.732 tia bắn đi, BVH phát hiện **2.599 tia (29,8%)** bị che khuất, để lại $`\mathrm{nnz} = 6.133`$ (0,31%).
-* **Điểm nghẽn bên trong `visibility_matrix` (`cProfile`):** `bvh.any_hit_before` chiếm **82,4%** thời gian tích lũy (riêng hàm giao tam giác `_moller_trumbore_any` chiếm 56,9% tích lũy, chủ yếu ở `np.cross` 38,4%), còn toàn bộ Kiểm tra 1–3 cộng lại chỉ chiếm khoảng **17,6%**. Kiểm tra 4 là nút cổ chai của riêng `visibility_matrix`.
+Chạy `cProfile` trên `mbs` ($`n = 2.499`$ mặt, $`m = 800`$ ứng viên `hybrid`, tổng cộng $`1.999.200`$ cặp $`(f, v)`$):
+* **Phân rã thời gian từng bước (tổng 0,418 s):** nạp mesh 2,9 ms (0,7%), dựng SAH-BVH 899 nút 17,5 ms (4,2%), sinh 800 ứng viên kèm loại điểm trong vật thể và dưới đất 244,0 ms (58,4%, 160 trong 3200 đề xuất rơi vào lòng công trình), và tính ma trận `visibility_matrix` 153,6 ms (36,8%). Bước sinh ứng viên (gồm phép winding number) chậm hơn bước tính $`\mathrm{Vis}`$ ở cỡ này; chưa tách riêng phần winding number.
+* **Hiệu quả của phễu lọc 4 bước:** từ $`1.999.200`$ cặp ban đầu, Kiểm tra 1 (tầm xa) giữ lại $`110.657`$ cặp (**5,54%**); Kiểm tra 2 (frustum $`90^\circ \times 60^\circ`$) giảm còn $`32.635`$ cặp (**1,63%**); Kiểm tra 3 (góc tới $`\le 60^\circ`$) giảm còn đúng **9.120 tia (0,46%)**. Nhờ đặt Kiểm tra 4 ở cuối, **99,54% số cặp đã bị loại bằng đại số tuyến tính $`O(1)`$ trước khi bắn tia**. Trong 9.120 tia bắn đi, BVH phát hiện **2.774 tia (30,4%)** bị che khuất, để lại $`\mathrm{nnz} = 6.346`$ (0,32%).
+* **Điểm nghẽn bên trong `visibility_matrix` (`cProfile`):** `bvh.any_hit_before` chiếm **82,6%** thời gian tích lũy (riêng hàm giao tam giác `_moller_trumbore_any` chiếm 56,9% tích lũy, chủ yếu ở `np.cross` 38,2%), còn toàn bộ Kiểm tra 1–3 cộng lại chỉ chiếm khoảng **17,4%**. Kiểm tra 4 là nút cổ chai của riêng `visibility_matrix`.
 
-### 6.4 Mật độ ứng viên: vì sao độ phủ thấp, và bao nhiêu ứng viên là đủ (10 seed)
+### 6.4 Mật độ ứng viên: vì sao độ phủ thấp, và bao nhiêu ứng viên là đủ
 
-Câu hỏi: với cùng camera và lưới voxel của `configs/pipeline.yaml`, cần bao nhiêu ứng viên trên mỗi $`\mathrm{m}^2`$ bề mặt ($`\rho`$) để $`A_{\mathrm{cov}} / A`$ ngừng tăng? Mỗi mesh được sinh $`m = \lceil \rho A \rceil`$ ứng viên `normal` khả thi (`candidate_count`), chạy 10 seed, rồi giải Set Cover mục tiêu $`\tau = 0{,}95`$ bằng greedy và ILP của `setcover/` với ngân sách 10 s (`results/tv1/density_summary.csv`).
+Câu hỏi: với cùng camera và lưới voxel của `configs/pipeline.yaml`, cần bao nhiêu ứng viên trên mỗi $`\mathrm{m}^2`$ bề mặt ($`\rho`$) để $`A_{\mathrm{cov}} / A`$ ngừng tăng? Mỗi mesh được sinh $`m = \max(150, \lceil \rho A \rceil)`$ ứng viên `normal` khả thi (`candidate_count`, cùng sàn với pipeline) trên 10 seed **tuning** `100..109`, tách khỏi seed báo cáo `0..29`, rồi giải Set Cover mục tiêu $`\tau = 0{,}95`$ bằng greedy và ILP của `setcover/` với ngân sách 10 s (`results/tv1/density_summary.csv`).
 
-**Bảng 2.** Độ phủ được và kích thước Set Cover theo mật độ ứng viên (trung vị `[Q1; Q3]` trên 10 seed).
+**Bảng 2.** Độ phủ được và kích thước Set Cover theo mật độ ứng viên (trung vị `[Q1; Q3]` trên 10 seed tuning). Cận dưới là cận đối ngẫu của HiGHS, có cả ở lần chạy hết giờ.
 
-| Mesh | $`\rho`$ (ứng viên / $`\mathrm{m}^2`$) | $`m`$ | $`A_{\mathrm{cov}} / A`$ (%) | $`k_{95\%}`$ greedy | $`k_{95\%}`$ ILP | ILP chứng minh tối ưu | Thời gian ILP (s) |
-| :---- | ----: | ----: | :---- | ----: | ----: | ----: | ----: |
-| `hoa_hakanaia` | 0,05 | 17 | 69,57 `[64,17; 72,73]` | 10,0 | 10,0 | 10/10 | 0,00 |
-| `hoa_hakanaia` | 0,10 | 34 | 86,86 `[81,81; 89,41]` | 15,0 | 14,0 | 10/10 | 0,01 |
-| `hoa_hakanaia` | 0,15 | 51 | 93,32 `[91,30; 94,62]` | 14,5 | 14,5 | 10/10 | 0,01 |
-| `hoa_hakanaia` | 0,20 | 68 | 96,35 `[95,60; 96,80]` | 15,0 | 13,5 | 10/10 | 0,03 |
-| `hoa_hakanaia` | 0,30 | 102 | 98,25 `[97,51; 98,52]` | 15,0 | 14,0 | 10/10 | 0,08 |
-| `hoa_hakanaia` | 0,40 | 136 | 99,38 `[99,05; 99,57]` | 14,5 | 13,0 | 10/10 | 0,08 |
-| `hoa_hakanaia` | 0,60 | 204 | 99,57 `[99,57; 99,57]` | 14,0 | 13,0 | 10/10 | 0,14 |
-| `BigBen` | 0,05 | 211 | 85,33 `[84,42; 86,06]` | 83,5 | 81,5 | 10/10 | 0,15 |
-| `BigBen` | 0,10 | 422 | 96,60 `[95,90; 97,15]` | 89,0 | 82,5 | 10/10 | 0,19 |
-| `BigBen` | 0,15 | 633 | 99,24 `[98,74; 99,35]` | 83,0 | 77,0 | 10/10 | 0,25 |
-| `BigBen` | 0,20 | 844 | 99,59 `[99,55; 99,78]` | 79,5 | 73,0 | 10/10 | 0,58 |
-| `BigBen` | 0,30 | 1.266 | 100,00 `[99,86; 100,00]` | 74,0 | 68,0 | 10/10 | 1,29 |
-| `BigBen` | 0,40 | 1.688 | 100,00 `[99,90; 100,00]` | 72,0 | 64,5 | 10/10 | 1,72 |
-| `BigBen` | 0,60 | 2.532 | 100,00 `[100,00; 100,00]` | 67,5 | 61,0 | 9/10 | 6,14 |
-| `solarPlant` | 0,05 | 57 | 75,72 `[73,83; 77,26]` | 32,5 | 32,0 | 10/10 | 0,00 |
-| `solarPlant` | 0,10 | 113 | 92,99 `[91,10; 94,78]` | 39,0 | 37,0 | 10/10 | 0,01 |
-| `solarPlant` | 0,15 | 169 | 97,48 `[96,86; 98,38]` | 39,5 | 36,5 | 10/10 | 0,04 |
-| `solarPlant` | 0,20 | 225 | 99,28 `[98,65; 99,64]` | 40,0 | 36,0 | 10/10 | 0,06 |
-| `solarPlant` | 0,30 | 337 | 99,82 `[99,64; 100,00]` | 37,5 | 34,0 | 10/10 | 0,20 |
-| `solarPlant` | 0,40 | 449 | 100,00 `[100,00; 100,00]` | 36,0 | 32,0 | 10/10 | 0,23 |
-| `solarPlant` | 0,60 | 673 | 100,00 `[100,00; 100,00]` | 34,5 | 30,5 | 10/10 | 0,37 |
-| `mbs_3k` | 0,05 | 438 | 79,48 `[79,17; 80,53]` | 132,5 | 128,0 | 10/10 | 0,22 |
-| `mbs_3k` | 0,10 | 875 | 88,66 `[88,36; 89,03]` | 147,5 | 139,5 | 10/10 | 0,37 |
-| `mbs_3k` | 0,15 | 1.312 | 92,50 `[92,10; 92,72]` | 149,0 | 140,0 | 10/10 | 0,80 |
-| `mbs_3k` | 0,20 | 1.749 | 94,27 `[94,08; 94,68]` | 153,5 | 141,0 | 8/10 | 1,37 |
-| `mbs_3k` | 0,30 | 2.624 | 95,86 `[95,66; 96,09]` | 149,0 | 135,0 | 4/10 | 10,01 |
-| `mbs_3k` | 0,40 | 3.498 | 96,68 `[96,45; 96,87]` | 144,0 | 132,0 | 0/10 | 10,02 |
-| `mbs_3k` | 0,60 | 5.247 | 97,52 `[97,39; 97,63]` | 141,0 | 128,0 | 1/10 | 10,01 |
+| Mesh | $`\rho`$ (ứng viên / $`\mathrm{m}^2`$) | $`m`$ | $`A_{\mathrm{cov}} / A`$ (%) | $`k_{95\%}`$ greedy | $`k_{95\%}`$ ILP | ILP chứng minh tối ưu | Cận dưới ILP | Trạng thái ILP | Thời gian ILP (s) |
+| :---- | ----: | ----: | :---- | ----: | ----: | ----: | ----: | :---- | ----: |
+| `hoa_hakanaia` | 0,05 | 150 | 99,57 `[99,57; 100,00]` | 14,0 | 13,0 | 10/10 | 13,0 | optimal:10 | 0,11 |
+| `hoa_hakanaia` | 0,10 | 150 | 99,57 `[99,57; 100,00]` | 14,0 | 13,0 | 10/10 | 13,0 | optimal:10 | 0,11 |
+| `hoa_hakanaia` | 0,15 | 150 | 99,57 `[99,57; 100,00]` | 14,0 | 13,0 | 10/10 | 13,0 | optimal:10 | 0,13 |
+| `hoa_hakanaia` | 0,20 | 150 | 99,57 `[99,57; 100,00]` | 14,0 | 13,0 | 10/10 | 13,0 | optimal:10 | 0,11 |
+| `hoa_hakanaia` | 0,30 | 150 | 99,57 `[99,57; 100,00]` | 14,0 | 13,0 | 10/10 | 13,0 | optimal:10 | 0,11 |
+| `hoa_hakanaia` | 0,40 | 150 | 99,57 `[99,57; 100,00]` | 14,0 | 13,0 | 10/10 | 13,0 | optimal:10 | 0,11 |
+| `hoa_hakanaia` | 0,60 | 204 | 99,78 `[99,57; 100,00]` | 14,0 | 12,5 | 10/10 | 12,5 | optimal:10 | 0,16 |
+| `BigBen` | 0,05 | 211 | 83,89 `[83,71; 85,58]` | 83,0 | 81,5 | 10/10 | 81,5 | optimal:10 | 0,05 |
+| `BigBen` | 0,10 | 422 | 96,55 `[95,79; 97,41]` | 88,5 | 83,0 | 10/10 | 83,0 | optimal:10 | 0,15 |
+| `BigBen` | 0,15 | 633 | 99,20 `[98,83; 99,33]` | 84,5 | 78,0 | 10/10 | 78,0 | optimal:10 | 0,28 |
+| `BigBen` | 0,20 | 844 | 99,55 `[99,32; 99,78]` | 80,0 | 73,5 | 10/10 | 73,5 | optimal:10 | 0,57 |
+| `BigBen` | 0,30 | 1.266 | 100,00 `[99,86; 100,00]` | 75,0 | 67,5 | 10/10 | 67,5 | optimal:10 | 0,80 |
+| `BigBen` | 0,40 | 1.688 | 100,00 `[99,87; 100,00]` | 72,5 | 64,5 | 10/10 | 64,5 | optimal:10 | 4,34 |
+| `BigBen` | 0,60 | 2.532 | 100,00 `[100,00; 100,00]` | 67,0 | 60,5 | 9/10 | 60,0 | optimal:9; time_limit:1 | 7,20 |
+| `solarPlant` | 0,05 | 150 | 96,94 `[96,49; 97,75]` | 39,5 | 38,0 | 10/10 | 38,0 | optimal:10 | 0,02 |
+| `solarPlant` | 0,10 | 150 | 96,94 `[96,49; 97,75]` | 39,5 | 38,0 | 10/10 | 38,0 | optimal:10 | 0,02 |
+| `solarPlant` | 0,15 | 169 | 96,94 `[96,49; 97,75]` | 39,5 | 37,0 | 10/10 | 37,0 | optimal:10 | 0,04 |
+| `solarPlant` | 0,20 | 225 | 99,64 `[99,01; 99,64]` | 40,5 | 36,0 | 10/10 | 36,0 | optimal:10 | 0,06 |
+| `solarPlant` | 0,30 | 337 | 100,00 `[99,64; 100,00]` | 36,5 | 33,0 | 10/10 | 33,0 | optimal:10 | 0,18 |
+| `solarPlant` | 0,40 | 449 | 100,00 `[100,00; 100,00]` | 36,0 | 32,0 | 10/10 | 32,0 | optimal:10 | 0,29 |
+| `solarPlant` | 0,60 | 673 | 100,00 `[100,00; 100,00]` | 34,0 | 30,0 | 10/10 | 30,0 | optimal:10 | 0,35 |
+| `mbs_3k` | 0,05 | 440 | 80,40 `[79,93; 81,14]` | 133,0 | 129,0 | 10/10 | 129,0 | optimal:10 | 0,25 |
+| `mbs_3k` | 0,10 | 879 | 89,26 `[88,84; 89,67]` | 148,5 | 140,0 | 10/10 | 140,0 | optimal:10 | 0,42 |
+| `mbs_3k` | 0,15 | 1.319 | 92,27 `[91,85; 92,43]` | 152,5 | 142,5 | 10/10 | 142,5 | optimal:10 | 0,91 |
+| `mbs_3k` | 0,20 | 1.758 | 94,00 `[93,14; 94,29]` | 151,5 | 139,0 | 10/10 | 139,0 | optimal:10 | 1,39 |
+| `mbs_3k` | 0,30 | 2.637 | 95,73 `[95,48; 96,20]` | 153,0 | 139,0 | 6/10 | 137,0 | optimal:6; time_limit:4 | 7,04 |
+| `mbs_3k` | 0,40 | 3.516 | 96,34 `[95,99; 96,93]` | 148,0 | 134,0 | 1/10 | 132,0 | optimal:1; time_limit:9 | 10,01 |
+| `mbs_3k` | 0,60 | 5.273 | 97,41 `[97,29; 97,51]` | 142,5 | 129,0 | 0/10 | 125,5 | time_limit:10 | 10,01 |
 
-**Quy tắc chọn $`\rho`$ (đặt trước khi chạy):** $`\rho`$ nhỏ nhất mà khi nhân đôi $`\rho`$ thì trung vị $`A_{\mathrm{cov}} / A`$ tăng dưới 1 điểm phần trăm trên **cả 4 mesh**; nếu không có $`\rho`$ nào thì lấy $`\rho`$ lớn nhất mà ILP chứng minh tối ưu trong ngân sách ở mọi seed của mọi mesh (runner loại các lần chạy ILP không được chứng minh tối ưu, và gap tối ưu của báo cáo cần chứng minh đó).
+**Quy tắc chọn $`\rho`$ (đặt trước khi chạy):** gọi tập chứng minh được là các $`\rho`$ mà ILP chứng minh tối ưu trong ngân sách ở mọi seed tuning của mọi mesh. Lấy $`\rho`$ bão hòa (nhỏ nhất mà khi nhân đôi thì trung vị $`A_{\mathrm{cov}} / A`$ tăng dưới 1 điểm phần trăm trên cả 4 mesh) **nếu chính nó nằm trong tập đó**; nếu không thì lấy phần tử lớn nhất của tập; tập rỗng thì không chọn. Việc chứng minh không đơn điệu theo $`\rho`$ nên phải xét đúng giá trị được chọn.
 
 **Kết quả:**
-1. **Không có $`\rho`$ nào thỏa quy tắc bão hòa.** `mbs_3k` vẫn tăng 1,66 điểm từ $`\rho = 0{,}3`$ lên $`0{,}6`$ (từ 95,86% lên 97,52%). Ba mesh còn lại phẳng sớm hơn (`BigBen` đạt 100,0% ở $`\rho = 0{,}3`$).
-2. **ILP chỉ chứng minh tối ưu đủ 10/10 seed tới $`\rho = 0,15`$ trên `mbs_3k`** (8/10 ở 0,2; 4/10 ở 0,3; 0/10 ở 0,4). Vì vậy **$`\rho = 0,15`$** được ghi vào `configs/pipeline.yaml` (cùng sàn $`m \ge 150`$), cho $`m = 150, 633, 169, 1.312`$ trên `hoa_hakanaia`, `BigBen`, `solarPlant`, `mbs_3k`. Mật độ bị giới hạn bởi khả năng chứng minh tối ưu của ILP chứ không bởi sự bão hòa của độ phủ.
-3. **Với $`m`$ đó, trung vị $`A_{\mathrm{cov}} / A`$ (chế độ `normal`, Bảng 3) là 99,2%, 98,9%, 98,0% và 92,5%**, nên độ phủ toàn cục đạt được ở $`\tau = 0{,}95`$ xấp xỉ $`0{,}95 \times`$ các giá trị đó, tức 94,2%, 93,9%, 93,1% và 87,9% (tính từ trung vị, chưa chạy lại Set Cover trên các tập này). Độ phủ toàn cục trung vị rất thấp trong các lần chạy tích hợp ngày 21/12 (55,53% trên `BigBen`, 36,00% trên `mbs_3k` ở $`\tau = 0{,}95`$) đến từ tập ứng viên quá nhỏ chứ không từ Set Cover, vì $`\tau`$ tính trên diện tích phủ được: ở $`\rho = 0{,}05`$ ($`m = 211`$ trên `BigBen`) $`A_{\mathrm{cov}} / A`$ chỉ đạt 85,3% và ở $`\rho = 0{,}15`$ đạt 99,2%.
-4. **Greedy dùng nhiều viewpoint hơn ILP trên cả 3 mesh lớn:** ở $`\rho = 0{,}15`$, trung vị $`k_{95\%}`$ của greedy so với ILP là 83,0 so với 77,0 trên `BigBen`, 39,5 so với 36,5 trên `solarPlant` và 149,0 so với 140,0 trên `mbs_3k`; riêng `hoa_hakanaia` hai bên trùng nhau (14,5 và 14,5). Khoảng cách này là lý do cần ILP để có cận dưới và gap, nên mật độ phải đủ nhỏ để ILP chứng minh được tối ưu.
+1. **Không có $`\rho`$ nào thỏa quy tắc bão hòa.** `mbs_3k` vẫn tăng 1,68 điểm từ $`\rho = 0{,}3`$ lên $`0{,}6`$ (từ 95,73% lên 97,41%), trong khi `BigBen` đạt 100,0% ở $`\rho = 0{,}3`$.
+2. **Tập chứng minh được là $`\{0,05, 0,10, 0,15, 0,20\}`$**, giới hạn bởi `mbs_3k` (6/10 ở 0,3; 1/10 ở 0,4). Vì vậy **$`\rho = 0,20`$** (sàn $`m \ge 150`$) được ghi vào `configs/pipeline.yaml`. Đây là **heuristic**, không phải một giá trị được bảo đảm: một lần chạy trước trên seed `0..9` (mã còn xóa 50 mặt của `mbs_3k`) chỉ chứng minh được 8/10 ở $`\rho = 0{,}2`$.
+3. **Kiểm lại trên đúng cấu hình pipeline và 30 seed báo cáo** (`validate`, Bảng 2b): ILP chứng minh tối ưu ở cả 30 seed của cả 4 mesh. Bước này chỉ báo cáo, không dùng để chọn lại $`\rho`$.
 
+**Bảng 2b.** Cấu hình pipeline trên 30 seed báo cáo (`results/tv1/validation_summary.csv`). $`\tau`$ tính trên diện tích phủ được, nên cột "phủ toàn bộ bề mặt" là $`\tau \cdot A_{\mathrm{cov}} / A`$, mức tối thiểu trên toàn bộ diện tích mà một lời giải đạt mục tiêu có được.
+
+| Mesh | $`m`$ | $`A_{\mathrm{cov}} / A`$ (%) | Phủ toàn bộ bề mặt ở $`\tau`$ (%) | $`k_{95\%}`$ greedy | $`k_{95\%}`$ ILP | ILP chứng minh tối ưu |
+| :---- | ----: | :---- | ----: | ----: | ----: | ----: |
+| `hoa_hakanaia` | 150 | 99,16 `[98,66; 99,57]` | 94,2 | 14,0 | 13,0 | 30/30 |
+| `BigBen` | 844 | 99,56 `[99,35; 99,76]` | 94,6 | 80,0 | 73,0 | 30/30 |
+| `solarPlant` | 225 | 98,92 `[98,56; 99,64]` | 94,0 | 39,0 | 35,5 | 30/30 |
+| `mbs_3k` | 1.758 | 94,24 `[93,94; 94,65]` | 89,5 | 150,0 | 139,0 | 30/30 |
+
+4. **Độ phủ toàn cục thấp trước đây là do số ứng viên:** các lần chạy tích hợp ngày 21/12 báo cáo trung vị 55,53% trên `BigBen` và 36,00% trên `mbs_3k` ở $`\tau = 0{,}95`$. Ở $`\rho = 0{,}05`$ ($`m = 211`$ trên `BigBen`) $`A_{\mathrm{cov}} / A`$ mới đạt 83,9%, còn ở $`\rho = 0{,}2`$ đạt 99,6%. Các lần chạy cũ dùng mesh và bộ lọc khác nên chỉ so sánh được về bậc độ lớn.
+5. **Greedy dùng nhiều viewpoint hơn ILP trên cả 4 mesh:** ở $`\rho = 0{,}2`$, trung vị $`k_{95\%}`$ của greedy so với ILP là 14,0 so với 13,0 trên `hoa_hakanaia`, 80,0 so với 73,5 trên `BigBen`, 40,5 so với 36,0 trên `solarPlant`, 151,5 so với 139,0 trên `mbs_3k`. Khoảng cách này là lý do cần ILP để có cận dưới và gap.
 
 ### 6.5 Ablation chiến lược lấy mẫu (30 seed)
 
@@ -293,18 +307,18 @@ Ba chiến lược `normal`, `uniform`, `hybrid` chạy trên 4 mesh benchmark v
 
 | Mesh | Chiến lược | $`m`$ | Diện tích phủ được $`A_{\mathrm{cov}} / A`$ (%) | Số mặt TB / viewpoint | $`k_{95\%}`$ (greedy) | Tỷ lệ nhận (%) | Thời gian (ms) |
 | :---- | :---- | ----: | :---- | ----: | :---- | ----: | ----: |
-| `hoa_hakanaia` | `normal` | 150 | 99,16 `[98,66; 99,57]` | 16,20 | 14,0 `[14,0; 15,0]` | 33,3 | 7,9 |
-| `hoa_hakanaia` | `uniform` | 150 | 99,56 `[99,13; 99,90]` | 14,81 | 13,0 `[13,0; 14,0]` | 20,0 | 7,7 |
-| `hoa_hakanaia` | `hybrid` | 150 | 99,59 `[99,26; 100,00]` | 15,69 | 14,0 `[13,0; 14,0]` | 25,0 | 7,9 |
-| `BigBen` | `normal` | 633 | 98,87 `[98,55; 99,35]` | 5,06 | 83,0 `[81,2; 86,0]` | 33,3 | 28,3 |
-| `BigBen` | `uniform` | 633 | 99,73 `[99,59; 99,88]` | 5,44 | 77,0 `[75,0; 79,0]` | 20,0 | 30,1 |
-| `BigBen` | `hybrid` | 633 | 99,53 `[99,25; 99,75]` | 5,22 | 79,5 `[78,2; 81,0]` | 25,0 | 30,8 |
-| `solarPlant` | `normal` | 169 | 98,02 `[97,12; 98,56]` | 6,97 | 40,0 `[39,0; 41,0]` | 26,9 | 6,9 |
-| `solarPlant` | `uniform` | 169 | 87,60 `[84,54; 89,39]` | 3,46 | 46,0 `[44,0; 47,8]` | 20,0 | 6,2 |
-| `solarPlant` | `hybrid` | 169 | 95,69 `[94,24; 96,67]` | 5,25 | 42,0 `[40,0; 44,0]` | 22,6 | 6,3 |
-| `mbs_3k` | `normal` | 1.312 | 92,54 `[92,06; 92,92]` | 8,85 | 151,0 `[148,0; 153,0]` | 33,3 | 356,4 |
-| `mbs_3k` | `uniform` | 1.312 | 94,16 `[93,78; 94,70]` | 13,27 | 148,5 `[147,0; 151,0]` | 17,1 | 336,4 |
-| `mbs_3k` | `hybrid` | 1.312 | 94,26 `[93,86; 94,47]` | 11,11 | 151,0 `[147,5; 153,0]` | 22,2 | 349,3 |
+| `hoa_hakanaia` | `normal` | 150 | 99,16 `[98,66; 99,57]` | 16,20 | 14,0 `[14,0; 15,0]` | 33,3 | 8,3 |
+| `hoa_hakanaia` | `uniform` | 150 | 99,56 `[99,13; 99,90]` | 14,81 | 13,0 `[13,0; 14,0]` | 20,0 | 7,9 |
+| `hoa_hakanaia` | `hybrid` | 150 | 99,59 `[99,26; 100,00]` | 15,69 | 14,0 `[13,0; 14,0]` | 25,0 | 8,5 |
+| `BigBen` | `normal` | 844 | 99,56 `[99,35; 99,76]` | 5,06 | 80,0 `[77,2; 81,0]` | 33,3 | 37,7 |
+| `BigBen` | `uniform` | 844 | 99,88 `[99,78; 100,00]` | 5,44 | 73,0 `[71,2; 74,8]` | 20,0 | 39,0 |
+| `BigBen` | `hybrid` | 844 | 99,94 `[99,75; 100,00]` | 5,23 | 76,0 `[75,0; 77,8]` | 25,0 | 38,7 |
+| `solarPlant` | `normal` | 225 | 98,92 `[98,56; 99,64]` | 6,94 | 39,0 `[37,0; 40,8]` | 26,6 | 7,7 |
+| `solarPlant` | `uniform` | 225 | 92,81 `[90,75; 94,88]` | 3,43 | 47,5 `[46,0; 49,0]` | 20,0 | 6,7 |
+| `solarPlant` | `hybrid` | 225 | 98,20 `[97,58; 98,56]` | 5,24 | 42,0 `[40,2; 44,0]` | 22,8 | 7,2 |
+| `mbs_3k` | `normal` | 1.758 | 94,24 `[93,94; 94,65]` | 8,82 | 150,0 `[148,2; 154,0]` | 33,3 | 494,7 |
+| `mbs_3k` | `uniform` | 1.758 | 95,38 `[95,16; 95,83]` | 13,50 | 147,5 `[144,0; 150,0]` | 16,9 | 473,7 |
+| `mbs_3k` | `hybrid` | 1.758 | 95,44 `[95,18; 95,78]` | 11,13 | 148,0 `[146,2; 151,0]` | 22,4 | 483,3 |
 
 **Bảng 4.** Kiểm định Wilcoxon bắt cặp theo seed kèm hiệu chỉnh Holm (chênh lệch trung vị là giá trị của chiến lược đứng trước trừ chiến lược đứng sau).
 
@@ -316,29 +330,29 @@ Ba chiến lược `normal`, `uniform`, `hybrid` chạy trên 4 mesh benchmark v
 | `hoa_hakanaia` | $`k_{95\%}`$ | `normal` vs `uniform` | 1,00 | 20 | 1.02e-03 | 3.07e-03 | có |
 | `hoa_hakanaia` | $`k_{95\%}`$ | `normal` vs `hybrid` | 0,50 | 18 | 2.92e-03 | 5.84e-03 | có |
 | `hoa_hakanaia` | $`k_{95\%}`$ | `uniform` vs `hybrid` | 0,00 | 17 | 2.23e-01 | 2.23e-01 | không |
-| `BigBen` | $`A_{\mathrm{cov}}`$ | `normal` vs `uniform` | -0,82 | 30 | 4.66e-08 | 1.40e-07 | có |
-| `BigBen` | $`A_{\mathrm{cov}}`$ | `normal` vs `hybrid` | -0,66 | 30 | 3.79e-06 | 7.58e-06 | có |
-| `BigBen` | $`A_{\mathrm{cov}}`$ | `uniform` vs `hybrid` | 0,16 | 29 | 1.38e-02 | 1.38e-02 | có |
-| `BigBen` | $`k_{95\%}`$ | `normal` vs `uniform` | 6,00 | 28 | 7.45e-09 | 2.24e-08 | có |
-| `BigBen` | $`k_{95\%}`$ | `normal` vs `hybrid` | 3,00 | 29 | 9.28e-07 | 1.86e-06 | có |
-| `BigBen` | $`k_{95\%}`$ | `uniform` vs `hybrid` | -3,00 | 27 | 3.81e-04 | 3.81e-04 | có |
-| `solarPlant` | $`A_{\mathrm{cov}}`$ | `normal` vs `uniform` | 11,14 | 30 | 1.86e-09 | 5.59e-09 | có |
-| `solarPlant` | $`A_{\mathrm{cov}}`$ | `normal` vs `hybrid` | 2,87 | 30 | 7.99e-06 | 7.99e-06 | có |
-| `solarPlant` | $`A_{\mathrm{cov}}`$ | `uniform` vs `hybrid` | -8,80 | 30 | 3.73e-09 | 7.45e-09 | có |
-| `solarPlant` | $`k_{95\%}`$ | `normal` vs `uniform` | -5,00 | 29 | 3.73e-09 | 1.12e-08 | có |
-| `solarPlant` | $`k_{95\%}`$ | `normal` vs `hybrid` | -2,00 | 28 | 3.41e-05 | 3.41e-05 | có |
-| `solarPlant` | $`k_{95\%}`$ | `uniform` vs `hybrid` | 4,00 | 29 | 7.98e-06 | 1.60e-05 | có |
-| `mbs_3k` | $`A_{\mathrm{cov}}`$ | `normal` vs `uniform` | -1,70 | 30 | 1.86e-08 | 3.73e-08 | có |
-| `mbs_3k` | $`A_{\mathrm{cov}}`$ | `normal` vs `hybrid` | -1,59 | 30 | 9.31e-09 | 2.79e-08 | có |
-| `mbs_3k` | $`A_{\mathrm{cov}}`$ | `uniform` vs `hybrid` | 0,08 | 30 | 6.41e-01 | 6.41e-01 | không |
-| `mbs_3k` | $`k_{95\%}`$ | `normal` vs `uniform` | 2,00 | 27 | 7.18e-02 | 1.68e-01 | không |
-| `mbs_3k` | $`k_{95\%}`$ | `normal` vs `hybrid` | 0,50 | 28 | 7.39e-01 | 7.39e-01 | không |
-| `mbs_3k` | $`k_{95\%}`$ | `uniform` vs `hybrid` | -1,50 | 28 | 5.59e-02 | 1.68e-01 | không |
+| `BigBen` | $`A_{\mathrm{cov}}`$ | `normal` vs `uniform` | -0,26 | 30 | 7.91e-05 | 1.58e-04 | có |
+| `BigBen` | $`A_{\mathrm{cov}}`$ | `normal` vs `hybrid` | -0,35 | 30 | 4.97e-05 | 1.49e-04 | có |
+| `BigBen` | $`A_{\mathrm{cov}}`$ | `uniform` vs `hybrid` | 0,00 | 23 | 5.01e-01 | 5.01e-01 | không |
+| `BigBen` | $`k_{95\%}`$ | `normal` vs `uniform` | 7,00 | 30 | 1.12e-08 | 3.35e-08 | có |
+| `BigBen` | $`k_{95\%}`$ | `normal` vs `hybrid` | 3,00 | 29 | 5.36e-07 | 1.07e-06 | có |
+| `BigBen` | $`k_{95\%}`$ | `uniform` vs `hybrid` | -3,00 | 27 | 8.97e-06 | 8.97e-06 | có |
+| `solarPlant` | $`A_{\mathrm{cov}}`$ | `normal` vs `uniform` | 6,47 | 30 | 1.86e-09 | 5.59e-09 | có |
+| `solarPlant` | $`A_{\mathrm{cov}}`$ | `normal` vs `hybrid` | 0,90 | 30 | 6.19e-03 | 6.19e-03 | có |
+| `solarPlant` | $`A_{\mathrm{cov}}`$ | `uniform` vs `hybrid` | -4,86 | 30 | 1.86e-09 | 5.59e-09 | có |
+| `solarPlant` | $`k_{95\%}`$ | `normal` vs `uniform` | -9,00 | 30 | 5.59e-09 | 1.68e-08 | có |
+| `solarPlant` | $`k_{95\%}`$ | `normal` vs `hybrid` | -3,00 | 28 | 6.02e-05 | 6.02e-05 | có |
+| `solarPlant` | $`k_{95\%}`$ | `uniform` vs `hybrid` | 6,00 | 30 | 1.30e-08 | 2.61e-08 | có |
+| `mbs_3k` | $`A_{\mathrm{cov}}`$ | `normal` vs `uniform` | -1,20 | 30 | 2.61e-08 | 7.82e-08 | có |
+| `mbs_3k` | $`A_{\mathrm{cov}}`$ | `normal` vs `hybrid` | -1,36 | 30 | 2.61e-08 | 7.82e-08 | có |
+| `mbs_3k` | $`A_{\mathrm{cov}}`$ | `uniform` vs `hybrid` | -0,12 | 30 | 8.71e-01 | 8.71e-01 | không |
+| `mbs_3k` | $`k_{95\%}`$ | `normal` vs `uniform` | 3,50 | 27 | 1.83e-04 | 5.49e-04 | có |
+| `mbs_3k` | $`k_{95\%}`$ | `normal` vs `hybrid` | 3,00 | 28 | 2.06e-02 | 4.12e-02 | có |
+| `mbs_3k` | $`k_{95\%}`$ | `uniform` vs `hybrid` | -1,00 | 29 | 2.35e-01 | 2.35e-01 | không |
 
 **Nhận xét từ ablation:**
-1. **Không chiến lược nào thắng ở mọi mesh.** Trên `BigBen`, `uniform` có $`A_{\mathrm{cov}}`$ cao nhất (99,73% so với 98,87% của `normal`, $`p_{\mathrm{Holm}} = 1,40 \times 10^{-7}`$) và $`k_{95\%}`$ nhỏ nhất (77,0 so với 83,0, $`p_{\mathrm{Holm}} = 2,24 \times 10^{-8}`$). Trên `solarPlant` thì ngược lại: `normal` đạt 98,02% còn `uniform` chỉ 87,60% ($`p_{\mathrm{Holm}} = 5,59 \times 10^{-9}`$). Nguyên nhân của chênh lệch theo mesh chưa được kiểm chứng riêng.
-2. **`normal` có $`A_{\mathrm{cov}}`$ thấp nhất ở 3 trong 4 mesh** (`hoa_hakanaia`, `BigBen`, `mbs_3k`), và ở cả ba mesh đó khác biệt có ý nghĩa với ít nhất một chiến lược còn lại. Trên `mbs_3k`, `uniform` và `hybrid` không khác nhau về $`A_{\mathrm{cov}}`$ ($`p_{\mathrm{Holm}} = 0,64`$) và ba chiến lược không khác nhau về $`k_{95\%}`$ (mọi $`p_{\mathrm{Holm}} \ge 0,17`$).
-3. **`hybrid` không bao giờ có $`A_{\mathrm{cov}}`$ thấp nhất, và không lệch xa chiến lược tốt nhất:** thua chiến lược tốt nhất tối đa 2,33 điểm phần trăm $`A_{\mathrm{cov}}`$ và 2,5 viewpoint $`k_{95\%}`$ trên 4 mesh. Đây là lý do để giữ `hybrid` làm lựa chọn mặc định khi chưa biết hình dạng công trình, một nhận định thiết kế dựa trên 4 mesh chứ không phải một kiểm định riêng. `configs/pipeline.yaml` hiện dùng `normal`, chế độ có $`A_{\mathrm{cov}}`$ thấp nhất ở 3 trong 4 mesh; đổi sang `hybrid` cần chạy lại mục 6.4.
+1. **Không chiến lược nào thắng ở mọi mesh.** Trên `BigBen`, `uniform` và `hybrid` không khác nhau về $`A_{\mathrm{cov}}`$ (99,88% và 99,94%, $`p_{\mathrm{Holm}} = 0,50`$), cả hai cao hơn `normal` (99,56%), và `uniform` có $`k_{95\%}`$ nhỏ nhất (73,0 so với 80,0 của `normal`, $`p_{\mathrm{Holm}} = 3,35 \times 10^{-8}`$). Trên `solarPlant` thì ngược lại: `normal` đạt 98,92% còn `uniform` chỉ 92,81% ($`p_{\mathrm{Holm}} = 5,59 \times 10^{-9}`$). Nguyên nhân của chênh lệch theo mesh chưa được kiểm chứng riêng.
+2. **`normal` có $`A_{\mathrm{cov}}`$ thấp nhất ở 3 trong 4 mesh** (`hoa_hakanaia`, `BigBen`, `mbs_3k`). Trên `mbs_3k`, `uniform` và `hybrid` không khác nhau ở cả $`A_{\mathrm{cov}}`$ ($`p_{\mathrm{Holm}} = 0,87`$) lẫn $`k_{95\%}`$ ($`p_{\mathrm{Holm}} = 0,24`$), còn `normal` cần nhiều viewpoint hơn cả hai (trung vị 150,0).
+3. **`hybrid` không bao giờ có $`A_{\mathrm{cov}}`$ thấp nhất, và không lệch xa chiến lược tốt nhất:** thua chiến lược tốt nhất tối đa 0,72 điểm phần trăm $`A_{\mathrm{cov}}`$ và 3,0 viewpoint $`k_{95\%}`$ trên 4 mesh. Đây là lý do để giữ `hybrid` làm lựa chọn mặc định khi chưa biết hình dạng công trình, một nhận định thiết kế dựa trên 4 mesh chứ không phải một kiểm định riêng. `configs/pipeline.yaml` hiện dùng `normal`, chế độ có $`A_{\mathrm{cov}}`$ thấp nhất ở 3 trong 4 mesh; đổi sang `hybrid` cần chạy lại mục 6.4.
 
 ### 6.6 Thực nghiệm giản lược 6 mức trên hai mesh thực tế (`results/tv1/simplification.csv`)
 
@@ -346,29 +360,29 @@ Ba chiến lược `normal`, `uniform`, `hybrid` chạy trên 4 mesh benchmark v
 
 | Mesh | Số mặt sau QEM | Diện tích ($`\mathrm{m}^2`$) | Bảo toàn diện tích (%) | Thời gian QEM (ms) | Thời gian $`\mathrm{Vis}`$ (ms) | $`\mathrm{nnz}`$ trung vị | $`A_{\mathrm{cov}} / A`$ (%) | $`k_{95\%}`$ `[Q1; Q3]` |
 | :---- | ----: | ----: | ----: | ----: | ----: | ----: | ----: | :---- |
-| `big_ben` | 526 | 4.219,7 | 100,00 | 0,0 | 14,91 | 1.698,0 | 95,96 | 91,0 `[89,2; 94,0]` |
-| `big_ben` | 400 | 4.217,7 | 99,95 | 17,5 | 11,21 | 1.300,0 | 95,76 | 86,5 `[83,0; 89,0]` |
-| `big_ben` | 300 | 4.201,2 | 99,56 | 13,6 | 8,72 | 965,0 | 95,84 | 79,5 `[77,0; 83,0]` |
-| `big_ben` | 200 | 4.159,9 | 98,58 | 15,7 | 5,89 | 670,0 | 96,55 | 69,5 `[66,2; 72,0]` |
-| `big_ben` | 138 | 4.109,3 | 97,38 | 18,0 | 4,38 | 489,0 | 97,41 | 59,0 `[58,0; 61,0]` |
-| `big_ben` | 87 | 4.020,6 | 95,28 | 19,4 | 2,75 | 353,5 | 98,37 | 45,0 `[44,0; 47,8]` |
-| `mbs` | 2.449 | 8.743,5 | 100,00 | 0,0 | 66,53 | 4.019,0 | 82,25 | 145,0 `[141,2; 149,8]` |
-| `mbs` | 1.594 | 8.676,5 | 99,23 | 58,0 | 44,13 | 2.641,5 | 84,03 | 128,0 `[124,0; 130,0]` |
-| `mbs` | 992 | 8.494,8 | 97,16 | 76,8 | 26,80 | 1.750,0 | 84,31 | 112,0 `[110,0; 117,8]` |
-| `mbs` | 589 | 8.241,4 | 94,26 | 90,0 | 16,18 | 1.103,5 | 87,67 | 99,0 `[95,2; 101,8]` |
-| `mbs` | 345 | 7.796,5 | 89,17 | 97,4 | 9,24 | 732,0 | 88,99 | 83,0 `[80,0; 86,0]` |
-| `mbs` | 195 | 7.428,2 | 84,96 | 108,8 | 5,12 | 452,5 | 90,90 | 68,0 `[65,0; 70,0]` |
+| `big_ben` | 526 | 4.219,7 | 100,00 | 0,0 | 15,36 | 1.698,0 | 95,96 | 91,0 `[89,2; 94,0]` |
+| `big_ben` | 400 | 4.217,7 | 99,95 | 11,1 | 11,88 | 1.300,0 | 95,76 | 86,5 `[83,0; 89,0]` |
+| `big_ben` | 300 | 4.201,2 | 99,56 | 14,3 | 9,17 | 965,0 | 95,84 | 79,5 `[77,0; 83,0]` |
+| `big_ben` | 200 | 4.159,9 | 98,58 | 16,5 | 6,07 | 670,0 | 96,55 | 69,5 `[66,2; 72,0]` |
+| `big_ben` | 140 | 4.133,5 | 97,96 | 18,4 | 4,42 | 491,0 | 97,11 | 59,0 `[57,2; 60,8]` |
+| `big_ben` | 89 | 4.039,2 | 95,72 | 20,6 | 2,83 | 359,5 | 98,22 | 45,0 `[44,0; 48,0]` |
+| `mbs` | 2.499 | 8.787,7 | 100,00 | 0,0 | 69,81 | 4.042,5 | 82,60 | 147,5 `[144,0; 148,8]` |
+| `mbs` | 1.599 | 8.689,5 | 98,88 | 64,0 | 46,35 | 2.665,5 | 83,80 | 126,0 `[122,5; 128,8]` |
+| `mbs` | 998 | 8.514,8 | 96,89 | 83,2 | 28,22 | 1.751,5 | 84,99 | 113,0 `[110,0; 116,0]` |
+| `mbs` | 597 | 8.302,6 | 94,48 | 104,5 | 16,50 | 1.117,0 | 87,70 | 98,0 `[96,0; 102,0]` |
+| `mbs` | 348 | 7.823,6 | 89,03 | 102,4 | 9,87 | 718,0 | 89,05 | 84,0 `[81,2; 86,8]` |
+| `mbs` | 200 | 7.414,4 | 84,37 | 109,4 | 5,57 | 464,5 | 90,67 | 67,0 `[66,0; 69,0]` |
 
-**Nhận xét:** QEM giữ hình dạng tổng thể tới điểm gãy khoảng 200 đến 300 mặt trên `big_ben` (còn 98,58% đến 99,56% diện tích; thời gian tính $`\mathrm{Vis}`$ giảm từ 14,91 ms xuống 5,89 ms, tức 2,5 lần) và khoảng 600 đến 1.000 mặt trên `mbs` (còn 94,26% đến 97,16% diện tích; thời gian giảm 2,5 đến 4,1 lần). Khi ép xuống 345 mặt trên `mbs`, diện tích hụt 10,8%, và ở 195 mặt hụt 15,0%. $`k_{95\%}`$ giảm theo số mặt (145,0 xuống 68,0) một phần vì mesh nhỏ đi và mất chi tiết, nên không đọc đó là bài toán dễ hơn.
+**Nhận xét:** QEM giữ hình dạng tổng thể tới điểm gãy khoảng 200 đến 300 mặt trên `big_ben` (còn 98,58% đến 99,56% diện tích; thời gian tính $`\mathrm{Vis}`$ giảm từ 15,36 ms xuống 6,07 ms, tức 2,5 lần) và khoảng 600 đến 1.000 mặt trên `mbs` (còn 94,48% đến 96,89% diện tích; thời gian giảm 2,5 đến 4,2 lần). Khi ép xuống 348 mặt trên `mbs`, diện tích hụt 11,0%, và ở 200 mặt hụt 15,6%. $`k_{95\%}`$ giảm theo số mặt (147,5 xuống 67,0) một phần vì mesh nhỏ đi và mất chi tiết, nên không đọc đó là bài toán dễ hơn.
 
 ## 7. Hạn chế của tầng hình học và hướng ghép nối
 
 * **Kiểm tra visibility tại trọng tâm mặt:** một mặt tam giác rất lớn sau giản lược quá mạnh có thể nhìn thấy ở trọng tâm nhưng bị che ở một góc đỉnh. Giữ kích thước mặt vừa phải (600 đến 2.500 mặt) hạn chế sai số rời rạc này.
-* **Winding number cần pháp tuyến hướng ra và mesh gần kín:** trên `mbs_3k` (328 cạnh biên, 10 cạnh non-manifold) chỉ 88,65% điểm lệch 5 cm vào trong được nhận là trong, nên ứng viên vẫn có thể rơi vào những lỗ của mesh này. Trên `solarPlant` (tấm mỏng) phép thử gần như không có tác dụng.
+* **Winding number cần pháp tuyến hướng ra và mesh gần kín:** trên `mbs_3k` (325 cạnh biên, 48 cạnh non-manifold) chỉ 86,95% điểm lệch 5 cm vào trong được nhận là trong, nên ứng viên vẫn có thể rơi vào bên trong ở những chỗ mesh hở. Một phần các điểm còn lại nằm sau các vách hai mặt ở ngoài khối, nơi "phía sau" đúng là ở ngoài. Trên `solarPlant` (tấm mỏng) phép thử gần như không có tác dụng.
 * **Khả thi do routing quyết định:** với lưới voxel 2,0 m và bán kính an toàn 0,4 m, bán kính hiệu dụng là $`0{,}4 + \tfrac{\sqrt{3}}{2} \cdot 2{,}0 \approx 2{,}1`$ m, lớn hơn nhiều so với `clearance` 0,4 m và $`d_{\min} = 1`$ m của camera. Suy ra từ công thức (chưa đo riêng), viewpoint cách bề mặt từ 1 đến 2,1 m sẽ bị lưới voxel loại, nên tập ứng viên không tận dụng được tầm gần của camera; độ phân giải lưới là quyết định của `routing/`.
-* **Độ phủ bị giới hạn bởi khả năng chứng minh tối ưu của ILP:** trên `mbs_3k`, độ phủ được còn tăng khi thêm ứng viên (mục 6.4), nhưng ILP không còn chứng minh tối ưu đủ 10/10 seed trong 10 s từ $`\rho = 0{,}2`$.
-* **Mesh `mbs_3k.stl` không dựng lại được từ repo:** còn 10 cạnh non-manifold và 328 cạnh biên; QEM không có điều kiện liên kết nên không bảo đảm topology.
-* **`make_face_sampler` có thể trả về 0 hàng** cho mặt không thể nhìn thấy từ ngoài công trình (ví dụ mặt hướng xuống sát đất); bên gọi (Bircher) phải bỏ qua các mặt đó.
+* **Độ phủ bị giới hạn bởi khả năng chứng minh tối ưu của ILP:** trên `mbs_3k`, độ phủ được còn tăng khi thêm ứng viên (mục 6.4), nhưng ILP không còn chứng minh tối ưu đủ 10/10 seed tuning trong 10 s từ $`\rho = 0{,}3`$. Bốn mesh vẫn dùng chung cho tuning và báo cáo, chỉ tách seed.
+* **Mesh `mbs_3k.stl` không dựng lại được từ repo:** còn 48 cạnh non-manifold và 325 cạnh biên; QEM không có điều kiện liên kết nên không bảo đảm topology.
+* **`make_face_sampler` trả về $`0 \le k \le n`$ hàng:** $`k < n`$ chỉ nghĩa là không tìm thêm được sau 30 vòng, không chứng minh mặt không thể phủ. Bên gọi (Bircher) phải xử lý số hàng ít hơn và báo mặt $`k = 0`$ là chưa phủ, không loại khỏi mục tiêu.
 * **Chưa ghép chi phí đường bay ở bước sinh mẫu:** `geometry/` đánh giá chất lượng ứng viên qua $`A_{\mathrm{cov}}`$ và $`k_{95\%}`$; tác động lên độ dài tour cuối cùng sẽ được đo khi chạy runner tích hợp của TV4 cùng `setcover/`, `routing/`, `tsp/` và `bircher/`.
 
 ## 8. Tài liệu tham khảo của phần này
