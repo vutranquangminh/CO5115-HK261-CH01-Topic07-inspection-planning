@@ -50,7 +50,8 @@ Index conventions:
 - The tour is closed: its length includes the leg from the last viewpoint back to the first.
 - Coverage is weighted by face area, `areas[seen].sum() / areas.sum()`, where a face is seen when any chosen
   feasible viewpoint in the selected set sees it. In the TV4 runner, `tau` targets the area visible from **any
-  feasible candidate**, matching TV2. The runner removes blocked candidates before ray casting. It reports both
+  feasible candidate**, matching the existing TV2 `set_cover` contract (`setcover/README.md` and
+  `setcover/instance.py`). The runner removes blocked candidates before ray casting. It reports both
   `coverage` (total area denominator) and `coverage_of_coverable` (visible area denominator). A value of 0.95
   for the latter can coexist with low total coverage. The theory for tau = 100% counts triangles instead (`PLAN.md` section 2).
 

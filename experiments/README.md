@@ -86,8 +86,8 @@ the share of reference-free, non-surface centres classified as solid by the vote
   Files within the same run directory are overwritten on rerun.
 - `summary.csv` includes each pipeline on the intersection of successful,
   target-meeting seeds for every pipeline on that mesh. `exclusions.csv` lists
-  failed and below-target rows with their seed and reason; an empty file means
-  no rows were excluded.
+  failed and below-target rows with their seed and reason; a header-only file
+  means no rows were excluded.
 - `peak_mem_mb` measures traced Python allocations only. Zero means tracing was off.
   On Unix, `env.json` also records process-wide maximum RSS in bytes for the runner
   (including native libraries) and child processes separately. These high-water
