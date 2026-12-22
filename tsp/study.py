@@ -4,8 +4,9 @@
 
 1. Random points, n = 10, 12, 15: gap of every heuristic to Held-Karp. The seed draws the
    instance; the start is always 0.
-2. TSPLIB eil51, berlin52: gap to the published optimum. The instance is fixed and no solver
-   draws random numbers, so the seed only picks the start vertex (start = seed mod n).
+2. TSPLIB eil51, berlin52: gap to the published optimum. The instance is fixed, so the seed
+   picks the start vertex (start = seed mod n) and, for LKH, its SEED (seed + 1); the other
+   solvers are deterministic.
 3. Scaling, n = 50 .. 1000: time and 2-opt counters of nn, 2-opt (with and without neighbour
    lists), double-tree and Christofides. Christofides runs only CHRISTOFIDES_BIG_SEEDS seeds
    for n > 500, because its O(n^3) matching takes about a minute per run at n = 1000.
@@ -50,6 +51,13 @@ def cpu_name() -> str:
         import winreg
         key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0")
         return winreg.QueryValueEx(key, "ProcessorNameString")[0].strip()
+    if sys.platform == "darwin":  # platform.processor() only gives "arm" or "i386" on macOS
+        import subprocess
+        try:
+            return subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True,
+                                  text=True).stdout.strip() or platform.machine()
+        except OSError:
+            return platform.machine() or "unknown"
     try:
         with open("/proc/cpuinfo") as f:
             return next(l.split(":", 1)[1].strip() for l in f if l.startswith("model name"))
@@ -92,6 +100,11 @@ def run(D, method, start=0, **kw):
     return tour_length(D, tour), time.perf_counter() - t0, c
 
 
+def lkh_seed(method, seed):
+    """LKH is randomised: each experiment seed gets its own LKH SEED (LKH wants a positive one)."""
+    return {"seed": seed + 1} if method == "lkh" else {}
+
+
 def exp_random(seeds):
     rows = []
     for n in (10, 12, 15):
@@ -99,7 +112,7 @@ def exp_random(seeds):
             D = random_D(n, s)
             opt = run(D, "heldkarp")[0]
             for m in HEUR:
-                L, dt, _ = run(D, m)
+                L, dt, _ = run(D, m, **lkh_seed(m, s))
                 rows.append(dict(n=n, seed=s, method=m, length=L, opt=opt, gap=L / opt - 1, time=dt))
     return rows
 
@@ -111,7 +124,7 @@ def exp_tsplib(seeds):
         for s in seeds:
             start = s % len(D)
             for m in HEUR:
-                L, dt, _ = run(D, m, start=start)
+                L, dt, _ = run(D, m, start=start, **lkh_seed(m, s))
                 rows.append(dict(instance=name, seed=s, start=start, method=m, length=L, opt=opt,
                                  gap=L / opt - 1, time=dt))
     return rows
@@ -260,7 +273,7 @@ def main():
     if "lkh" not in HEUR:
         print("warning: LKH_BIN is not set, lkh is skipped")
     print(f"seeds 0..{a.seeds - 1}. Random: the seed draws the instance, start = 0. TSPLIB: the instance "
-          "is fixed and no solver is randomised, so the seed only sets start = seed mod n.")
+          "is fixed, so the seed sets start = seed mod n; LKH also gets SEED = seed + 1.")
 
     rand_rows = exp_random(seeds)
     write_csv(rand_rows, a.out / "gap_random.csv")
