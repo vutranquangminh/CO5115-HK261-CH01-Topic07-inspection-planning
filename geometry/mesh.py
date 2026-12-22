@@ -91,11 +91,11 @@ class Mesh:
 
 
 def _coincident_face_mask(faces: np.ndarray, cross: np.ndarray) -> np.ndarray:
-    """Keep mask that removes faces sharing the same three vertices.
+    """Keep mask that drops extra copies of a face: the same three vertices and the same orientation.
 
-    A pair with opposite orientations is a double-sided membrane inside the solid (``mbs_3k.stl`` has 25):
-    both faces go, because neither is a surface a camera can see and the pair adds zero winding number.
-    Extra copies with the same orientation are dropped so the area is counted once.
+    Faces with opposite orientations are both kept. A thin fin or wall is inspected from each side
+    (``mbs_3k.stl`` has 25 such pairs, most of them outside the solid), and the two cancel in the
+    winding number, so they do not change the inside test.
     """
     keys = np.sort(faces, axis=1)
     _, inverse, counts = np.unique(keys, axis=0, return_inverse=True, return_counts=True)
@@ -103,12 +103,8 @@ def _coincident_face_mask(faces: np.ndarray, cross: np.ndarray) -> np.ndarray:
     for group in np.flatnonzero(counts > 1):
         idx = np.flatnonzero(inverse == group)
         same_as_first = cross[idx] @ cross[idx[0]] > 0.0
-        pos, neg = idx[same_as_first], idx[~same_as_first]
-        paired = min(len(pos), len(neg))
-        keep[pos[:paired]] = False
-        keep[neg[:paired]] = False
-        keep[pos[paired:][1:]] = False
-        keep[neg[paired:][1:]] = False
+        keep[idx[same_as_first][1:]] = False
+        keep[idx[~same_as_first][1:]] = False
     return keep
 
 

@@ -387,14 +387,34 @@ def test_open_sheet_has_no_inside():
     assert not is_inside_mesh(sheet, pts).any()
 
 
-def test_coincident_faces_are_removed_when_the_mesh_is_built():
+def test_same_orientation_duplicates_are_dropped_and_reversed_faces_are_kept():
     box = load_mesh("box", target_faces=None)
     v, f = box.vertices, box.faces
-    opposite = f[:1][:, ::-1]      # same triangle, reversed: a double-sided membrane
+    opposite = f[:1][:, ::-1]      # same triangle, reversed: the other side of a thin wall
     same = f[1:2]                  # same triangle, same orientation: a plain duplicate
-    mesh = Mesh.from_indexed(v, np.vstack([f, opposite, same]))
-    assert len(mesh.faces) == len(f) - 1                 # face 0 and its reverse are gone, face 1 kept once
-    assert np.isclose(mesh.areas.sum(), box.areas.sum() - box.areas[0])
+    mesh = Mesh.from_indexed(v, np.vstack([f, opposite, same, same]))
+    assert len(mesh.faces) == len(f) + 1                 # the reverse stays, face 1 is counted once
+    assert np.isclose(mesh.areas.sum(), box.areas.sum() + box.areas[0])
+
+
+def test_a_fin_outside_a_solid_is_seen_from_both_sides():
+    box = load_mesh("box", target_faces=None)
+    lo, hi = box.bounds
+    x = hi[0] + 10.0                                     # clear of the box
+    tri = np.array([[x, lo[1], 1.0], [x, lo[1] + 2.0, 1.0], [x, lo[1], 3.0]])
+    k = len(box.vertices)
+    fin = np.array([[k, k + 1, k + 2], [k, k + 2, k + 1]])
+    mesh = Mesh.from_indexed(np.vstack([box.vertices, tri]), np.vstack([box.faces, fin]))
+    assert len(mesh.faces) == len(box.faces) + 2
+    sides = np.flatnonzero(np.isclose(mesh.centroids[:, 0], x))
+    assert len(sides) == 2
+    for face in sides:
+        eye = mesh.centroids[face] + 4.0 * mesh.normals[face]
+        yaw, pitch = direction_to_yaw_pitch((mesh.centroids[face] - eye)[None, :])[0]
+        vis = visibility_matrix(mesh, np.array([[*eye, yaw, pitch]]), Camera.from_spec(None))
+        assert vis[face, 0] and not vis[sides[sides != face][0], 0]
+    probe = np.random.default_rng(0).uniform(lo - 2.0, hi + 12.0, size=(300, 3))
+    assert np.array_equal(is_inside_mesh(mesh, probe), is_inside_mesh(box, probe))
 
 
 def _is_closed(faces: np.ndarray) -> bool:
@@ -470,9 +490,9 @@ def test_candidate_count_scales_with_surface_area_and_has_a_floor():
     assert candidate_count(box, density=0.1, floor=10) == 10
     assert candidate_count(box, density=0.5, floor=1) == 12
     bigben = load_mesh("data/meshes/BigBen.stl", target_faces=None)
-    assert candidate_count(bigben, density=0.3) == 1266   # ceil(0.3 * 4219.7)
+    assert candidate_count(bigben, density=0.3, floor=150) == 1266   # ceil(0.3 * 4219.7)
     with pytest.raises(ValueError):
-        candidate_count(box, density=0.0)
+        candidate_count(box, density=0.0, floor=1)
 
 
 def test_z_min_none_keeps_candidates_below_the_lowest_vertex():
@@ -578,12 +598,22 @@ def test_plateau_density_needs_every_mesh_to_flatten_after_a_doubling():
 
 
 def test_density_choice_prefers_the_plateau_and_falls_back_to_what_the_ilp_can_prove():
-    from geometry.study import certified_density, choose_density
+    from geometry.study import certified_densities, choose_density
 
-    proofs = {"a": {0.1: True, 0.2: True, 0.4: True}, "b": {0.1: True, 0.2: True, 0.4: False}}
-    assert certified_density(proofs) == 0.2                       # 0.4 fails on mesh b
-    assert certified_density({"a": {0.1: False}}) is None
-    assert choose_density(plateau=0.1, certified=0.2) == 0.1      # plateau reached and provable
-    assert choose_density(plateau=0.4, certified=0.2) == 0.2      # plateau beyond what the ILP proves
-    assert choose_density(plateau=None, certified=0.2) == 0.2     # no plateau: the provable maximum
-    assert choose_density(plateau=None, certified=None) is None
+    proofs = {"a": {0.1: True, 0.2: True, 0.4: True}, "b": {0.1: True, 0.2: False, 0.4: True}}
+    assert certified_densities(proofs) == [0.1, 0.4]              # 0.2 fails on mesh b, 0.4 does not
+    assert certified_densities({"a": {0.1: False}}) == []
+    assert choose_density(plateau=0.1, certified=[0.1, 0.4]) == 0.1    # plateau reached and provable
+    assert choose_density(plateau=0.2, certified=[0.1, 0.4]) == 0.4    # a larger proof does not certify 0.2
+    assert choose_density(plateau=None, certified=[0.1, 0.4]) == 0.4   # no plateau: the provable maximum
+    assert choose_density(plateau=0.15, certified=[]) is None          # nothing certified, nothing claimed
+    assert choose_density(plateau=None, certified=[]) is None
+
+
+def test_density_tuning_refuses_the_reporting_seeds():
+    from geometry.study import run_density
+
+    cfg = {"camera": None, "voxels": {"res": 2.0, "inflate": 0.4}, "tau": 0.95, "seeds": 30,
+           "candidates": {"mode": "normal", "n": 150}, "meshes": []}
+    with pytest.raises(ValueError, match="reporting seeds"):
+        run_density(cfg, None, seeds=10, seed_start=25)

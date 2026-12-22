@@ -105,11 +105,12 @@ def density_table(d: Path) -> str:
             f"`{r['mesh']}`", _vn(float(r["density"])), f"{int(r['n']):,}".replace(",", "."),
             _iqr(float(r["coverable_median"]) * 100, float(r["coverable_q1"]) * 100, float(r["coverable_q3"]) * 100),
             _vn(float(r["greedy_size_median"]), 1), _vn(float(r["ilp_size_median"]), 1),
-            f"{r['ilp_optimal_runs']}/{r['seeds']}", _vn(float(r["ilp_s_median"])),
+            f"{r['ilp_optimal_runs']}/{r['seeds']}", _vn(float(r["ilp_bound_median"]), 1),
+            r["ilp_statuses"], _vn(float(r["ilp_s_median"])),
         ])
     header = ["Mesh", "$`\\rho`$ (ứng viên / $`\\mathrm{m}^2`$)", "$`m`$", "$`A_{\\mathrm{cov}} / A`$ (%)",
-              "$`k_{95\\%}`$ greedy", "$`k_{95\\%}`$ ILP", "ILP chứng minh tối ưu", "Thời gian ILP (s)"]
-    return _table(header, ["l", "r", "r", "l", "r", "r", "r", "r"], body)
+              "$`k_{95\\%}`$ greedy", "$`k_{95\\%}`$ ILP", "ILP chứng minh tối ưu", "Cận dưới ILP", "Trạng thái ILP", "Thời gian ILP (s)"]
+    return _table(header, ["l", "r", "r", "l", "r", "r", "r", "r", "l", "r"], body)
 
 
 def main(argv: list[str] | None = None) -> None:

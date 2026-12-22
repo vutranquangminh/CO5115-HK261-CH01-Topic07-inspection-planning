@@ -330,7 +330,7 @@ def run_ablation(cfg: dict[str, Any], out_dir: Path) -> dict[str, Any]:
     for m_spec in pipe["meshes"]:
         mesh = load_mesh(m_spec["path"], target_faces=m_spec.get("target_faces"))
         grid = build_voxels(mesh, vox["res"], vox["inflate"], **vox_opts)
-        n = candidate_count(mesh, cand["density"], floor=cand.get("n", 1))
+        n = candidate_count(mesh, cand["density"], floor=cand["n"])
         for mode in modes:
             for seed in range(n_seeds):
                 c_cnt: dict[str, Any] = {}
@@ -464,6 +464,7 @@ def run_simplification(cfg: dict[str, Any], out_dir: Path) -> list[dict[str, Any
 # ---------------------------------------------------------------------------
 
 DENSITIES = (0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.6)
+TUNING_SEED_START = 100  # the tuning seeds of configs/tv5_study.json; pipeline runs report on 0..29
 PLATEAU_GAIN = 0.01  # doubling the density must add less than one percentage point of coverable area
 
 
@@ -483,26 +484,30 @@ def plateau_density(coverable: dict[str, dict[float, float]], gain: float = PLAT
     return None
 
 
-def certified_density(certified: dict[str, dict[float, bool]]) -> float | None:
-    """Largest density at which the ILP proves optimality within the budget on every seed of every mesh.
+def certified_densities(certified: dict[str, dict[float, bool]]) -> list[float]:
+    """Densities at which the ILP proved optimality within the budget on every seed of every mesh.
 
-    ``certified[mesh][density]`` is True when all seeds were solved to optimality. The optimality gap of
-    the report needs those proofs, and the runner drops a run whose ILP is not certified.
+    ``certified[mesh][density]`` is True when all seeds were solved to optimality. Certification is not
+    monotone in the density, so the whole set is returned and not only its maximum.
     """
     grid = sorted(set.intersection(*(set(map(float, per_mesh)) for per_mesh in certified.values())))
-    ok = [rho for rho in grid if all(per_mesh[rho] for per_mesh in certified.values())]
-    return max(ok) if ok else None
+    return [rho for rho in grid if all(per_mesh[rho] for per_mesh in certified.values())]
 
 
-def choose_density(plateau: float | None, certified: float | None) -> float | None:
-    """The plateau density when it exists and the ILP can certify it, otherwise the largest certifiable one."""
-    if plateau is not None and (certified is None or plateau <= certified):
+def choose_density(plateau: float | None, certified: list[float]) -> float | None:
+    """The plateau density if it is itself certified, else the largest certified one, else None."""
+    if plateau is not None and plateau in certified:
         return plateau
-    return certified
+    return max(certified) if certified else None
 
 
-def run_density(cfg: dict[str, Any], out_dir: Path, densities=DENSITIES, seeds: int = 10) -> dict[str, Any]:
-    """Coverable area and set-cover size against candidates per m2, with the voxel feasibility of routing."""
+def run_density(cfg: dict[str, Any], out_dir: Path, densities=DENSITIES, seeds: int = 10,
+                seed_start: int = TUNING_SEED_START) -> dict[str, Any]:
+    """Coverable area and set-cover size against candidates per m2, with the voxel feasibility of routing.
+
+    The density is tuned on seeds ``seed_start .. seed_start + seeds - 1``, which must not be seeds the
+    config reports on. The floor of the candidate count is ``candidates.n``, as in a pipeline run.
+    """
     from routing import build_voxels
     from setcover import set_cover
 
@@ -510,14 +515,19 @@ def run_density(cfg: dict[str, Any], out_dir: Path, densities=DENSITIES, seeds: 
     vox = cfg["voxels"]
     vox_opts = {k: v for k, v in vox.items() if k not in ("res", "inflate")}
     mode, tau, limit = cfg["candidates"]["mode"], cfg["tau"], cfg.get("budget_seconds", 10)
+    floor = cfg["candidates"]["n"]
+    tuning = list(range(seed_start, seed_start + seeds))
+    reported = range(cfg["seeds"]) if isinstance(cfg["seeds"], int) else cfg["seeds"]
+    if overlap := sorted(set(tuning) & set(reported)):
+        raise ValueError(f"tuning seeds {overlap} are also reporting seeds of the config")
     rows: list[dict[str, Any]] = []
     for m_spec in cfg["meshes"]:
         mesh = load_mesh(m_spec["path"], target_faces=m_spec.get("target_faces"))
         area = float(mesh.areas.sum())
         grid = build_voxels(mesh, vox["res"], vox["inflate"], **vox_opts)
         for rho in densities:
-            n = candidate_count(mesh, rho, floor=1)
-            for seed in range(seeds):
+            n = candidate_count(mesh, rho, floor=floor)
+            for seed in tuning:
                 cnt: dict[str, Any] = {}
                 cands = generate_candidates(mesh, n, seed, mode, cam=cam, is_free=grid.is_free, counters=cnt)
                 vis = visibility_matrix(mesh, cands, cam)
@@ -526,13 +536,14 @@ def run_density(cfg: dict[str, Any], out_dir: Path, densities=DENSITIES, seeds: 
                        "coverable": float(mesh.areas[seen].sum() / area),
                        "rejected_infeasible": cnt["rejected_infeasible"], "rejected_inside": cnt["rejected_inside"]}
                 row["greedy_size"] = _greedy_cover_size(vis, mesh.areas, tau)
+                ilp: dict[str, Any] = {}
                 t0 = time.perf_counter()
                 try:
-                    ilp: dict[str, Any] = {}
                     row["ilp_size"] = len(set_cover(vis, mesh.areas, tau, "ilp", counters=ilp, time_limit=limit))
-                    row["ilp_status"] = ilp.get("ilp_status", "")
                 except RuntimeError:
-                    row["ilp_size"], row["ilp_status"] = float("nan"), "no_solution"
+                    row["ilp_size"] = float("nan")
+                row["ilp_status"] = ilp.get("ilp_status", "no_solution")
+                row["ilp_bound"] = ilp.get("ilp_bound", float("nan"))
                 row["ilp_s"] = time.perf_counter() - t0
                 rows.append(row)
             print(f"{m_spec['name']} density {rho}: n={n}", flush=True)
@@ -548,6 +559,8 @@ def run_density(cfg: dict[str, Any], out_dir: Path, densities=DENSITIES, seeds: 
             optimal = sum(r["ilp_status"] == "optimal" for r in g)
             coverable.setdefault(m_spec["name"], {})[rho] = cov["median"]
             certified.setdefault(m_spec["name"], {})[rho] = optimal == len(g)
+            statuses = sorted({r["ilp_status"] for r in g})
+            bounds = [r["ilp_bound"] for r in g if np.isfinite(r["ilp_bound"])]
             gaps = [r["greedy_size"] - r["ilp_size"] for r in g if r["ilp_status"] == "optimal"]
             summary.append({
                 "mesh": m_spec["name"], "density": rho, "n": g[0]["n"], "seeds": len(g),
@@ -556,14 +569,16 @@ def run_density(cfg: dict[str, Any], out_dir: Path, densities=DENSITIES, seeds: 
                 "ilp_size_median": float(np.nanmedian([r["ilp_size"] for r in g])),
                 "greedy_minus_ilp_median": float(np.median(gaps)) if gaps else float("nan"),
                 "ilp_optimal_runs": optimal,
+                "ilp_statuses": "; ".join(f"{k}:{sum(r['ilp_status'] == k for r in g)}" for k in statuses),
+                "ilp_bound_median": float(np.median(bounds)) if bounds else float("nan"),
                 "ilp_s_median": float(np.median([r["ilp_s"] for r in g])),
                 "rejected_infeasible_median": float(np.median([r["rejected_infeasible"] for r in g])),
             })
     _write_csv(out_dir / "density_summary.csv", summary)
-    plateau, cert = plateau_density(coverable), certified_density(certified)
+    plateau, cert = plateau_density(coverable), certified_densities(certified)
     choice = {"chosen_density": choose_density(plateau, cert), "plateau_density": plateau,
-              "ilp_certified_density": cert, "gain_threshold": PLATEAU_GAIN, "ilp_time_limit_s": limit,
-              "seeds": seeds, "densities": list(densities)}
+              "ilp_certified_densities": cert, "gain_threshold": PLATEAU_GAIN, "ilp_time_limit_s": limit,
+              "tuning_seeds": tuning, "floor": floor, "densities": list(densities)}
     (out_dir / "density_choice.json").write_text(json.dumps(choice, indent=2), encoding="utf-8")
     return {"summary": summary, "choice": choice}
 
@@ -598,16 +613,23 @@ def run_inside_check(cfg: dict[str, Any], out_dir: Path, offset: float = 0.05) -
 
 def run_export_cache(cfg: dict[str, Any]) -> int:
     """Run the runner's own ``prepare_instance`` for every (mesh, seed); it writes the Vis cache."""
-    from experiments.runner import default_stages, prepare_instance
+    from experiments.runner import _run_cache_dir, default_stages, prepare_instance
 
     stages = default_stages()
     seeds = list(range(cfg["seeds"])) if isinstance(cfg["seeds"], int) else list(cfg["seeds"])
-    count = 0
+    entries: list[dict[str, Any]] = []
     for mesh_cfg in cfg["meshes"]:
         for seed in seeds:
-            prepare_instance(mesh_cfg, seed, cfg, stages)
-            count += 1
-    return count
+            inst = prepare_instance(mesh_cfg, seed, cfg, stages)
+            if inst.vis.shape != (len(inst.areas), len(inst.cands)):
+                raise RuntimeError(f"Vis {inst.vis.shape} does not match faces and candidates of {mesh_cfg['name']}")
+            entries.append({"mesh": mesh_cfg["name"], "seed": seed, "faces": inst.vis.shape[0],
+                            "candidates": inst.vis.shape[1]})
+    # the cache directory is keyed by the config only, so the manifest records which code built it
+    env = environment_info()
+    manifest = {"commit": env["commit"], "dirty": env["dirty"], "config": cfg, "entries": entries}
+    (_run_cache_dir(cfg) / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+    return len(entries)
 
 
 def _load_config(path: str) -> dict[str, Any]:
@@ -629,6 +651,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--config", default="configs/geometry_study.json",
                         help="JSON study config; density, inside and export-cache take configs/pipeline.yaml.")
     parser.add_argument("--seeds", type=int, default=10, help="Seeds per density for the density command.")
+    parser.add_argument("--seed-start", type=int, default=TUNING_SEED_START, help="First tuning seed of density.")
     parser.add_argument("--out", default=None, help="Output directory (defaults to config['out']).")
     args = parser.parse_args(argv)
 
@@ -654,13 +677,13 @@ def main(argv: list[str] | None = None) -> None:
         sm = run_simplification(cfg, out_dir)
         print(f"Simplification wrote {len(sm)} rows across benchmark levels.")
     if args.command == "density":
-        res = run_density(cfg, out_dir, seeds=args.seeds)
+        res = run_density(cfg, out_dir, seeds=args.seeds, seed_start=args.seed_start)
         print("Density choice:", json.dumps(res["choice"]))
     if args.command == "inside":
         for r in run_inside_check(cfg, out_dir):
             print(r)
     if args.command == "export-cache":
-        print(f"Wrote {run_export_cache(cfg)} Vis cache archives to {cfg['cache_dir']}.")
+        print(f"Wrote {run_export_cache(cfg)} Vis cache archives and manifest.json under {cfg['cache_dir']}.")
 
 if __name__ == "__main__":
     main()

@@ -166,6 +166,7 @@ def _sample_normal_offset(
         ok = np.ones(batch, dtype=bool)
         if z_min is not None:
             ok &= pos[:, 2] >= z_min
+            counters["rejected_ground"] += int((~ok).sum())
         if clearance > 0.0:
             nearest_d, _ = surf_tree.query(pos)
             ok &= nearest_d >= clearance
@@ -184,7 +185,7 @@ def _sample_normal_offset(
     if needed > 0:
         raise RuntimeError(
             f"normal-offset sampler could only place {n - needed}/{n} valid viewpoints; "
-            "check clearance or camera range"
+            f"check clearance, camera range, z_min={z_min} or is_free (counters: {counters})"
         )
     return np.vstack(accepted)[:n]
 
@@ -238,15 +239,18 @@ def _sample_uniform_shell(
             needed -= len(take)
 
     if needed > 0:
-        raise RuntimeError(f"uniform sampler could only place {n - needed}/{n} valid viewpoints")
+        raise RuntimeError(
+            f"uniform sampler could only place {n - needed}/{n} valid viewpoints; "
+            f"check clearance, camera range, z_min={z_min} or is_free (counters: {counters})"
+        )
     return np.vstack(accepted)[:n]
 
 
-def candidate_count(mesh: Any, density: float, floor: int = 150) -> int:
+def candidate_count(mesh: Any, density: float, floor: int) -> int:
     """Number of candidates for a mesh: ``density`` per square metre of surface, at least ``floor``.
 
-    The count that covers a mesh depends on its area, not on a fixed number: 150 candidates see 99.6% of the
-    340 m2 hoa_hakanaia but only 65% of the 4,220 m2 BigBen.
+    The count needed to cover a mesh grows with its area, so it is not one fixed number. ``floor`` comes from
+    the config (``candidates.n``) so that there is a single place that sets it.
     """
     if density <= 0 or floor < 1:
         raise ValueError(f"density must be positive and floor at least 1, got {density} and {floor}")
@@ -300,7 +304,7 @@ def generate_candidates(
     surf_tree = _surface_sample_tree(m)
     rng = np.random.default_rng(seed)
 
-    stats = {"proposals": 0, "rejected_inside": 0, "rejected_infeasible": 0}
+    stats = {"proposals": 0, "rejected_ground": 0, "rejected_inside": 0, "rejected_infeasible": 0}
     if mode_key == "normal":
         out = _sample_normal_offset(m, n, rng, surf_tree, d_range, eff_clearance, z_min, is_free, stats)
     elif mode_key == "uniform":
@@ -326,6 +330,7 @@ def generate_candidates(
 
     if counters is not None:
         counters["proposals"] = stats["proposals"]
+        counters["rejected_ground"] = stats["rejected_ground"]
         counters["rejected_inside"] = stats["rejected_inside"]
         counters["rejected_infeasible"] = stats["rejected_infeasible"]
         counters["accepted"] = len(out)
@@ -343,9 +348,9 @@ def make_face_sampler(
     """Build a ``sample_fn(face_idx, n, rng) -> (n, 5)`` compatible with ``bircher.bircher_plan``.
 
     Every returned row is verified against all four visibility checks for ``face_idx``. The sampler
-    returns ``k <= n`` rows: ``k = 0`` means no viewpoint that sees the face was found in 30 rounds
-    (the face is uncoverable from outside the structure, e.g. a downward face above the ground), and the
-    caller has to skip it.
+    returns ``0 <= k <= n`` rows. ``k < n`` is a bounded sampling failure: no more viewpoints that see the
+    face were found in 30 rounds, which does not prove that none exists. The caller has to handle short
+    returns and must report a face with ``k = 0`` as uncovered, not drop it from the coverage target.
     """
     m = as_mesh_preserving_faces(mesh)
     camera = Camera.from_spec(cam)
