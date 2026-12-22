@@ -1,13 +1,8 @@
-numpy==2.2.6 ; python_version < "3.14"
-numpy==2.5.5 ; python_version >= "3.14"
-scipy==1.15.3 ; python_version < "3.14"
-scipy==1.18.1 ; python_version >= "3.14"
-trimesh==4.7.4
-matplotlib==3.10.6 ; python_version < "3.14"
-matplotlib==3.11.2 ; python_version >= "3.14"
-PyYAML==6.0.3
-pytest==8.4.2
-networkx==3.4.2
-pandas==2.3.3 ; python_version < "3.14"
-pandas==3.1.2 ; python_version >= "3.14"
-tabulate==0.9.0
+numpy
+scipy
+trimesh
+matplotlib
+pyyaml
+pytest
+networkx
+matplotlib>=3.9

@@ -8,6 +8,7 @@ from scipy.sparse import csr_matrix
 from experiments.runner import (
     coverage,
     evaluate,
+    exclusion_rows,
     prepare_instance,
     run_config,
     run_grid,
@@ -122,7 +123,9 @@ def test_run_grid_is_reproducible_and_shares_the_distance_matrix():
         assert a["n_viewpoints"] == b["n_viewpoints"] and a["time_distance"] == b["time_distance"]
 
     summary = summarize_rows(rows)
-    assert {s["metric"] for s in summary} == {"coverage", "n_viewpoints", "tour_length", "time_total"}
+    assert {s["metric"] for s in summary} == {
+        "coverage", "coverage_of_coverable", "n_viewpoints", "tour_length", "time_total"
+    }
     assert all(s["n"] == 6 for s in summary)
     tests = significance_rows(rows)
     assert {t["metric"] for t in tests} == {"n_viewpoints", "tour_length"}
@@ -146,6 +149,7 @@ def test_run_config_writes_tables(tmp_path):
     runs = list(csv.DictReader(open(out / "runs.csv")))
     assert len(runs) == 4 and {r["seed"] for r in runs} == {"3", "4"}
     assert (out / "summary.csv").exists() and (out / "tests.csv").exists()
+    assert next(csv.reader(open(out / "exclusions.csv"))) == ["mesh", "pipeline", "seed", "reason"]
     assert json.loads((out / "env.json").read_text())["config"]["tau"] == 0.9
 
 
@@ -163,6 +167,35 @@ def test_pairing_on_shared_seed_only():
     assert all(t["n_pairs"] == 1 and t["median_diff"] == 2 for t in significance_rows(rows))
     with pytest.raises(ValueError, match="duplicate"):
         significance_rows(rows + rows[:1])
+
+
+def test_summaries_use_the_same_successful_seeds_for_every_pipeline():
+    rows = [
+        dict(mesh="m", pipeline="A", seed=0, coverage=0.5, coverage_of_coverable=0.9,
+             n_viewpoints=2, tour_length=10, time_total=1),
+        dict(mesh="m", pipeline="A", seed=1, coverage=0.6, coverage_of_coverable=0.91,
+             n_viewpoints=3, tour_length=9, time_total=2),
+        dict(mesh="m", pipeline="B", seed=1, coverage=0.7, coverage_of_coverable=0.92,
+             n_viewpoints=4, tour_length=8, time_total=3),
+        dict(mesh="m", pipeline="B", seed=2, coverage=0.8, coverage_of_coverable=0.93,
+             n_viewpoints=5, tour_length=7, time_total=4),
+    ]
+    summaries = summarize_rows(rows)
+    assert len(summaries) == 10
+    assert {row["n"] for row in summaries} == {1}
+    assert {row["pipeline"] for row in summaries} == {"A", "B"}
+
+
+def test_exclusion_rows_records_failure_and_target_miss():
+    rows = [
+        dict(mesh="m", pipeline="A", seed=0, status="ok", target_met=True),
+        dict(mesh="m", pipeline="A", seed=1, status="failed", error="timeout"),
+        dict(mesh="m", pipeline="B", seed=2, status="ok", target_met=False),
+    ]
+    assert exclusion_rows(rows) == [
+        dict(mesh="m", pipeline="A", seed=1, reason="timeout"),
+        dict(mesh="m", pipeline="B", seed=2, reason="below_target"),
+    ]
 
 
 def test_solver_options_and_failure_isolation():
@@ -186,6 +219,7 @@ def test_solver_options_and_failure_isolation():
 def test_real_pipeline_filters_and_caches(tmp_path):
     import yaml
     from pathlib import Path
+    from experiments.runner import _run_cache_dir
 
     cfg = yaml.safe_load(Path("configs/pipeline.yaml").read_text())
     cfg.update(seeds=1, meshes=cfg["meshes"][:1], pipelines=cfg["pipelines"][:1], cache_dir=tmp_path)
@@ -193,12 +227,15 @@ def test_real_pipeline_filters_and_caches(tmp_path):
     assert row["status"] == "ok" and row["target_met"]
     assert row["cnt_distance_n_snapped"] == 0
     assert row["coverage"] <= row["coverage_of_coverable"] <= 1 + 1e-10
-    path = tmp_path / row["pipeline"] / "D_hoa_hakanaia_0.npy"
+    run_dir = _run_cache_dir(cfg)
+    path = run_dir / row["pipeline"] / "D_hoa_hakanaia_0.npy"
     idx = np.load(path.with_suffix(".indices.npy"))
     assert np.load(path).shape == (len(idx), len(idx))
-    with np.load(tmp_path / "Vis_hoa_hakanaia_0.npz") as vis:
+    with np.load(run_dir / "Vis_hoa_hakanaia_0.npz") as vis:
         assert len(vis["cands"]) + row["cnt_candidates_rejected"] == cfg["candidates"]["n"]
         assert max(idx) < len(vis["cands"])
+    other = {**cfg, "voxels": {**cfg["voxels"], "res": 1.0}}
+    assert _run_cache_dir(other) != run_dir
 
 
 def test_budget_and_set_cover_options():

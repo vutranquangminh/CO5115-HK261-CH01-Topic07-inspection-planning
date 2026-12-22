@@ -58,13 +58,21 @@ Run `make pipeline` after the [LKH setup](../README.md). The runner first remove
 blocked candidates, then builds Vis and uses the area visible from the remaining
 candidates as the denominator of `tau`. See the [data contract](../docs/03-pipeline-and-data.md).
 The grid in this configuration uses 2 m cells for tractable all-pairs searches.
-The 0.4 m radius warning is expected. Finer resolutions are a separate sensitivity study.
+With a 0.4 m UAV radius, the effective obstacle margin is
+`0.4 + sqrt(3) * 2.0 / 2 = 2.13 m`. Finer resolutions are a separate sensitivity study;
+run `python -m experiments.voxel_ablation hoa_hakanaia --seeds 5` to compare candidate
+rejections and coverage on one mesh.
 
+`python -m experiments.voxel_diagnostic data/meshes/BigBen.stl --res 2.0` compares the
+six-ray interior vote with generalized winding number on voxel-centre points. It reports
+the share of reference-free, non-surface centres classified as solid by the vote.
+
+- `budget_seconds` is a per-stage acceptance cap. ILP and LKH receive native solver
+  time limits; greedy and 2-opt are checked after returning, so the runner cannot
+  interrupt a hung Python solver. Report their measured wall times as well as the cap.
 - `setcover_options` and `tsp_options` are per pipeline. LKH receives seed + 1
   because zero requests an unseeded run. The same seed is used across cover methods.
-  Greedy and NN + 2-opt are deterministic. The 10 s budget applies independently
-  to each solver. ILP and LKH receive native time limits. The runner also checks
-  elapsed time after return for all four methods. This check cannot interrupt a hung solver.
+  Greedy and NN + 2-opt are deterministic.
 - A failed solver leaves an error row. Nonoptimal ILP, failed and below-target runs
   are excluded from comparisons. The CLI exits unsuccessfully after writing tables
   if any rows are invalid. Check run counts before quoting results.
@@ -72,8 +80,14 @@ The 0.4 m radius warning is expected. Finer resolutions are a separate sensitivi
   differences. For up to 100 nonzero differences, the two-sided signed-rank test
   uses exact sign enumeration by subset-sum counts on doubled midranks.
   Larger samples use the asymptotic approximation. Holm families are per mesh and metric.
-- `cache_dir` enables Vis export and per-pipeline distance files with selected
-  column indices. Files are overwritten on rerun. Use a separate directory per study.
+- `cache_dir` is a root for a fingerprinted run directory derived from meshes,
+  candidates, camera and voxel settings. It enables Vis export and per-pipeline
+  distance files with selected column indices without replacing TV1's shared cache.
+  Files within the same run directory are overwritten on rerun.
+- `summary.csv` includes each pipeline on the intersection of successful,
+  target-meeting seeds for every pipeline on that mesh. `exclusions.csv` lists
+  failed and below-target rows with their seed and reason; an empty file means
+  no rows were excluded.
 - `peak_mem_mb` measures traced Python allocations only. Zero means tracing was off.
   On Unix, `env.json` also records process-wide maximum RSS in bytes for the runner
   (including native libraries) and child processes separately. These high-water

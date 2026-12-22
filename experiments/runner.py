@@ -13,6 +13,7 @@ The stages are the frozen team interfaces:
 from __future__ import annotations
 
 import csv
+import hashlib
 import importlib
 import inspect
 import json
@@ -29,7 +30,7 @@ import numpy as np
 
 from .stats import pairwise_wilcoxon, summarize
 
-SUMMARY_METRICS = ("coverage", "n_viewpoints", "tour_length", "time_total")
+SUMMARY_METRICS = ("coverage", "coverage_of_coverable", "n_viewpoints", "tour_length", "time_total")
 TEST_METRICS = ("n_viewpoints", "tour_length")
 
 
@@ -91,6 +92,16 @@ class Instance:
     cover_cache: dict = field(default_factory=dict)
 
 
+def _run_cache_dir(cfg: dict) -> Path | None:
+    """Keep visibility caches separate when geometry or camera inputs change."""
+    root = cfg.get("cache_dir")
+    if not root:
+        return None
+    inputs = {key: cfg.get(key) for key in ("meshes", "candidates", "camera", "voxels")}
+    encoded = json.dumps(inputs, sort_keys=True, separators=(",", ":"), default=str).encode()
+    return Path(root) / ("run-" + hashlib.sha256(encoded).hexdigest()[:12])
+
+
 def prepare_instance(mesh_cfg: dict, seed: int, cfg: dict, stages: dict) -> Instance:
     """Load the mesh, sample candidates, and build the visibility matrix and voxel grid."""
     times, counters = {}, {}
@@ -117,10 +128,11 @@ def prepare_instance(mesh_cfg: dict, seed: int, cfg: dict, stages: dict) -> Inst
         if not len(cands):
             raise ValueError("no free viewpoints")
     vis = timed("visibility", stages["visibility_matrix"], mesh, cands, cfg["camera"])
-    if cfg.get("cache_dir"):
+    cache_dir = _run_cache_dir(cfg)
+    if cache_dir:
         from geometry import save_visibility_cache
         save_visibility_cache(mesh_cfg["name"], seed, vis, cands=cands, areas=mesh.areas,
-                              cache_dir=cfg["cache_dir"])
+                              cache_dir=cache_dir)
     peak = tracemalloc.get_traced_memory()[1] if tracemalloc.is_tracing() else 0
     return Instance(
         mesh_name=mesh_cfg["name"], seed=seed, mesh=mesh, cands=np.asarray(cands), vis=vis,
@@ -253,7 +265,7 @@ def run_grid(cfg: dict, stages: dict | None = None, log=print) -> list[dict]:
                     try:
                         result = evaluate(instance, pipeline["setcover"], pipeline["tsp"], tau, stages,
                                           cfg.get("distance"), pipeline=pipeline, budget=cfg.get("budget_seconds"),
-                                          cache_dir=cfg.get("cache_dir"))
+                                          cache_dir=_run_cache_dir(cfg))
                         row = _flatten(mesh_cfg["name"], seed, pipeline, tau, result)
                         fraction = row["coverage"] / coverable if coverable else 0.
                         row.update(coverable_fraction=coverable, coverage_of_coverable=fraction,
@@ -273,17 +285,39 @@ def run_grid(cfg: dict, stages: dict | None = None, log=print) -> list[dict]:
 
 
 def summarize_rows(rows: list[dict]) -> list[dict]:
-    """Median, IQR, mean and CI per (mesh, pipeline, metric)."""
-    groups: dict = {}
+    """Summarize every pipeline on the same successful seeds for each mesh."""
+    by_mesh: dict = {}
     for row in rows:
-        if row.get("target_met", True) and row.get("status", "ok") == "ok":
-            groups.setdefault((row["mesh"], row["pipeline"]), []).append(row)
+        by_mesh.setdefault(row["mesh"], []).append(row)
     out = []
-    for (mesh, pipeline), group in groups.items():
-        for metric in SUMMARY_METRICS:
-            out.append({"mesh": mesh, "pipeline": pipeline, "metric": metric,
-                        **summarize([r[metric] for r in group])})
+    for mesh, mesh_rows in by_mesh.items():
+        pipelines = list(dict.fromkeys(r["pipeline"] for r in mesh_rows))
+        valid = {
+            pipeline: {r["seed"] for r in mesh_rows if r["pipeline"] == pipeline
+                       and r.get("target_met", True) and r.get("status", "ok") == "ok"}
+            for pipeline in pipelines
+        }
+        common = set.intersection(*(valid[pipeline] for pipeline in pipelines)) if pipelines else set()
+        for pipeline in pipelines:
+            group = [r for r in mesh_rows if r["pipeline"] == pipeline and r["seed"] in common
+                     and r.get("target_met", True) and r.get("status", "ok") == "ok"]
+            for metric in SUMMARY_METRICS:
+                if group:
+                    out.append({"mesh": mesh, "pipeline": pipeline, "metric": metric,
+                                **summarize([r[metric] for r in group])})
     return out
+
+
+def exclusion_rows(rows: list[dict]) -> list[dict]:
+    """List failed or below-target rows with the reason they were excluded."""
+    excluded = []
+    for row in rows:
+        status = row.get("status", "ok")
+        if status == "ok" and row.get("target_met", True):
+            continue
+        excluded.append({"mesh": row["mesh"], "pipeline": row["pipeline"], "seed": row["seed"],
+                         "reason": row.get("error", "below_target" if status == "ok" else status)})
+    return excluded
 
 
 def significance_rows(rows: list[dict], alpha: float = 0.05) -> list[dict]:
@@ -346,9 +380,9 @@ def environment_info() -> dict:
     }
 
 
-def write_csv(path: Path, rows: list[dict]) -> None:
+def write_csv(path: Path, rows: list[dict], *, fieldnames=None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    fields = list(dict.fromkeys(key for row in rows for key in row))
+    fields = fieldnames or list(dict.fromkeys(key for row in rows for key in row))
     with open(path, "w", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=fields)
         writer.writeheader()
@@ -366,6 +400,8 @@ def run_config(config_path: str, stages_spec: str | None = None) -> Path:
     env.update(peak_rss())
     write_csv(out / "runs.csv", rows)
     write_csv(out / "summary.csv", summarize_rows(rows))
+    write_csv(out / "exclusions.csv", exclusion_rows(rows),
+              fieldnames=("mesh", "pipeline", "seed", "reason"))
     tests = significance_rows(rows, cfg.get("alpha", 0.05))
     write_csv(out / "tests.csv", tests)
     (out / "env.json").write_text(json.dumps({**env, "config": cfg}, indent=2))

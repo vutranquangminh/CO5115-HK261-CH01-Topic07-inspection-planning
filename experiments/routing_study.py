@@ -41,14 +41,15 @@ def scene() -> trimesh.Trimesh:
     return trimesh.util.concatenate([wing_x, wing_y])
 
 
-def viewpoints(mesh, k: int, seed: int, clearance: float = 2.0, spread: float = 6.0) -> np.ndarray:
+def viewpoints(mesh, k: int, seed: int, clearance: float = 2.0, spread: float = 6.0,
+               floor: float | None = None) -> np.ndarray:
     """k random points at least ``clearance`` outside the bounding box of the mesh."""
     rng = np.random.default_rng(seed)
     lo, hi = mesh.bounds
     out = []
     while len(out) < k:
         p = rng.uniform(lo - spread, hi + spread)
-        if p[2] >= lo[2] + 2 and (np.any(p < lo - clearance) or np.any(p > hi + clearance)):
+        if (floor is None or p[2] >= floor) and (np.any(p < lo - clearance) or np.any(p > hi + clearance)):
             out.append(p)
     return np.array(out)
 
@@ -57,8 +58,9 @@ def measure(job: tuple) -> dict:
     """One distance matrix: (k, seed, res, method, smooth) -> metrics and counters."""
     k, seed, res, method, smooth = job
     mesh = scene()
-    pts = viewpoints(mesh, k, seed)
-    grid = build_voxels(mesh, res, INFLATE).expanded_to(pts)
+    grid = build_voxels(mesh, res, INFLATE)
+    pts = viewpoints(mesh, k, seed, floor=grid.floor)
+    grid = grid.expanded_to(pts)
     counters: dict = {}
     start = time.perf_counter()
     D = distance_matrix(pts, grid, method=method, smooth=smooth, counters=counters)

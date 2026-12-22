@@ -62,9 +62,9 @@ rerunning someone else's module.
 | File | Written by | Content |
 |---|---|---|
 | `Vis_<mesh>_<seed>.npz` | TV1 | The visibility matrix of one mesh and candidate seed |
-| `<pipeline>/D_<mesh>_<seed>.npy` | TV4 | The distance matrix of the viewpoints chosen for that mesh and seed |
+| `<run>/<pipeline>/D_<mesh>_<seed>.npy` | TV4 | The distance matrix of the viewpoints chosen for that mesh and seed |
 
-`<mesh>` is the mesh name used in the configs; `<seed>` is the candidate seed. The companion `.indices.npy` stores the selected columns of the filtered Vis matrix in D row order.
+`<mesh>` is the mesh name used in the configs; `<seed>` is the candidate seed. TV4 puts its files under a fingerprinted run directory derived from mesh, candidate, camera and voxel configuration, so it does not overwrite TV1's shared `Vis_<mesh>_<seed>.npz`. The companion `.indices.npy` stores the selected columns of the filtered Vis matrix in D row order.
 
 ## 4. Conventions For Every Stage
 
