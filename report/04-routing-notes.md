@@ -105,7 +105,7 @@ p-value of 0.0625, even if another 25 pairs are equal.
 
 ### Observations on the four meshes
 
-The clean run at commit `35fbdca` used an Apple M3 Pro with 36 GiB RAM and
+The clean run at commit `024a88db54a9d65e48f065b6da89657cc9efb1a7` used an Apple M3 Pro with 36 GiB RAM and
 Python 3.15.2. It completed all 480 combinations. Each cell below is the median
 [Q1, Q3] over the same 30 seeds for every pipeline on that mesh. No selected
 camera required snapping. All 480 rows met the target; `exclusions.csv` contains only its header.
@@ -144,10 +144,10 @@ after returning. All measured solver calls stayed well below the cap:
 
 | Solver stage | Calls | Median [Q1, Q3] (ms) | Maximum (ms) |
 |---|---:|---:|---:|
-| Greedy set cover | 120 | 1.18 [0.76, 1.45] | 1.78 |
-| ILP set cover | 120 | 19.87 [11.02, 51.89] | 391.84 |
-| NN + 2-opt | 240 | 0.61 [0.35, 0.86] | 1.55 |
-| LKH | 240 | 10.85 [9.04, 14.07] | 44.42 |
+| Greedy set cover | 120 | 1.14 [0.78, 1.48] | 1.91 |
+| ILP set cover | 120 | 20.02 [11.18, 51.04] | 404.03 |
+| NN + 2-opt | 240 | 0.63 [0.39, 0.87] | 1.92 |
+| LKH | 240 | 11.36 [10.13, 14.46] | 44.86 |
 
 All reported medians use 30 shared seeds per mesh and pipeline; none were
 excluded for solver failure or missed target. The complete row-level list is
