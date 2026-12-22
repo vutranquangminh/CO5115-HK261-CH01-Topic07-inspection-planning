@@ -92,7 +92,7 @@ def lp_rounding(inst: SetCoverInstance, tau: float = 1.0):
     Returns (selected, lp_value). No approximation guarantee is claimed for this rounding;
     lp_value is a lower bound on OPT.
     """
-    from .greedy import integer_target, integer_weights, prune_redundant
+    from .greedy import prune_redundant
 
     c, cons, nvar, _ = _build(inst, tau)
     res = milp(c, constraints=cons, integrality=np.zeros(nvar), bounds=Bounds(0, 1),
@@ -101,19 +101,19 @@ def lp_rounding(inst: SetCoverInstance, tau: float = 1.0):
         raise RuntimeError(f"LP relaxation failed (status {res.status})")
     x = res.x[: inst.m]
     order = sorted(range(inst.m), key=lambda v: (-x[v], v))
-    w = integer_weights(inst)
-    target = integer_target(w, tau)
+    target = inst.target(tau)
+    coverable = inst.coverable()
     covered = np.zeros(inst.n, dtype=bool)
-    got, selected = 0, []
+    selected = []
     for v in order:
-        if got >= target:
+        if (covered[coverable].all() if tau == 1.0 else
+                float(inst.area[covered].sum()) >= target):
             break
         row = inst.row(v)
         new = row[~covered[row]]
         if len(new) == 0:
             continue
         covered[new] = True
-        got += int(w[new].sum())
         selected.append(v)
     selected, _ = prune_redundant(inst, selected, tau)
     return selected, float(res.fun)

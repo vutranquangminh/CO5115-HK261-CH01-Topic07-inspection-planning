@@ -361,7 +361,7 @@ Profiling (cProfile, lazy greedy, n \= 128.000): vòng lặp Python của greedy
 
 ## Kiểm chứng TV2 trên mesh thật và 10 câu hỏi bảo vệ
 
-Các bảng L và U ở trên dùng hình học mô phỏng để kiểm tra thuật toán. Bảng dưới dùng
+Các bảng L và U ở trên dùng hình học mô phỏng để kiểm tra thuật toán. Bảng dưới là baseline lịch sử trước PR #15, cần chạy lại sau tích hợp. Đây là benchmark riêng của solver (không phải số liệu pipeline chung). Bảng dùng
 `geometry.generate_candidates` và `geometry.visibility_matrix` trên bốn mesh thật.
 Chạy `python -m setcover.real_study` với `configs/setcover_real.json` từ thư mục gốc.
 Mỗi mesh dùng seed 0–29, 120 ứng viên kiểu normal, FOV 90° × 60°, khoảng cách 1–18 m,
@@ -390,10 +390,19 @@ toàn mesh. Trên solarPlant, 12 tập ứng viên cho phép đạt 95% toàn me
 dừng sớm theo mục tiêu cục bộ. Kết quả phụ thuộc mô hình quan sát và tập ứng viên.
 Chưa kiểm tra ở đây tính khả thi của đường bay hay độ đúng vật lý của mesh hở.
 
-Tệp real_summary.csv ghi số cặp hòa và Wilcoxon hai phía theo seed cho k, bỏ hiệu 0,
-hiệu chỉnh Holm trên 8 cặp mesh và τ. Hiệu k_lazy − OPT luôn không âm, thường có
-nhiều giá trị 0 nên giả định đối xứng đáng nghi. Chỉ dùng p để tham khảo. Căn cứ
-đánh giá là gap từng instance và số lần trùng OPT. Không suy rộng sang các cảnh khác.
+Tệp real_summary.csv phiên bản mới ghi số cặp hòa, số gap khác 0,
+số nghiệm ILP và LP được chứng nhận riêng, cùng trung vị và IQR của gap trên các
+cặp ILP được chứng nhận. Không kiểm định Wilcoxon cho greedy so với OPT vì
+k_lazy − OPT không âm theo định nghĩa, không phải hai phương pháp cạnh tranh ngang hàng.
+Các kiểm định giữa các heuristic khác vẫn giữ nguyên. Nếu thiếu chứng nhận ILP,
+summary vẫn được lưu nhưng lệnh báo lỗi; không dùng nhóm thiếu để kết luận toàn bộ.
+Tệp real_manifest.json lưu cấu hình và SHA-256 của các tệp nguồn geometry.
+Kết quả pipeline chung phải chạy riêng bằng
+`python -m setcover.real_study --pipeline-config configs/pipeline.yaml`
+sau khi cấu hình được thống nhất, dùng đúng prepare_instance, seed, τ và budget_seconds
+của pipeline; hiện chưa có số liệu tích hợp cuối cùng.
+Không suy rộng sang các cảnh khác. Greedy không giới hạn thời gian; ILP và LP
+mỗi phương pháp có giới hạn riêng. Không kết luận về tốc độ từ các số này.
 
 ### Mười câu trả lời ngắn
 

@@ -10,7 +10,9 @@ in the ablation:
     lazy         max-heap of stale gains (submodularity)  O(nnz + m + P log m + E)  (P pops, E entries rescanned)
 
 Gains are kept in integer units (areas quantised to int64) so that every
-variant does exact arithmetic and ties are broken identically.
+variant does exact arithmetic and ties are broken identically. For partial
+area cover, stopping uses the original areas, not the quantised target.
+This adds O(k * n) worst-case mask checks to the gain-maintenance costs.
 """
 from __future__ import annotations
 
@@ -68,13 +70,15 @@ def _finish(inst, selected, t0, method, counters) -> GreedyResult:
 def greedy_naive(inst: SetCoverInstance, tau: float = 1.0, weights: str = "area") -> GreedyResult:
     t0 = time.perf_counter()
     w = integer_weights(inst, weights)
+    area_target = inst.target(tau)
     target = integer_target(w, tau)
     rem = w.copy()                    # weight still uncovered (0 once covered)
     covered = 0
     selected: list[int] = []
     evals = 0
     work = 0
-    while covered < target:
+    while (float(inst.area[(rem == 0) & (w > 0)].sum()) < area_target
+           if weights == "area" and tau < 1.0 else covered < target):
         gains = np.asarray(inst.vis.astype(np.int64) @ rem).ravel()
         evals += inst.m
         work += inst.nnz
@@ -91,6 +95,7 @@ def greedy_naive(inst: SetCoverInstance, tau: float = 1.0, weights: str = "area"
 def greedy_incremental(inst: SetCoverInstance, tau: float = 1.0, weights: str = "area") -> GreedyResult:
     t0 = time.perf_counter()
     w = integer_weights(inst, weights)
+    area_target = inst.target(tau)
     target = integer_target(w, tau)
     gains = np.asarray(inst.vis.astype(np.int64) @ w).ravel()
     is_cov = w == 0                   # non-coverable triangles count as done
@@ -98,7 +103,8 @@ def greedy_incremental(inst: SetCoverInstance, tau: float = 1.0, weights: str = 
     selected: list[int] = []
     updates = inst.nnz                # initial gains
     indptr, indices = inst.vis_csc.indptr, inst.vis_csc.indices
-    while covered < target:
+    while (float(inst.area[is_cov & (w > 0)].sum()) < area_target
+           if weights == "area" and tau < 1.0 else covered < target):
         v = int(np.argmax(gains))
         if gains[v] <= 0:
             raise RuntimeError("infeasible: target exceeds coverable weight")
@@ -125,6 +131,7 @@ def greedy_lazy(inst: SetCoverInstance, tau: float = 1.0, weights: str = "area")
     """
     t0 = time.perf_counter()
     w = integer_weights(inst, weights)
+    area_target = inst.target(tau)
     target = integer_target(w, tau)
     rem = w.copy()
     indptr, indices = inst.vis.indptr, inst.vis.indices
@@ -134,7 +141,8 @@ def greedy_lazy(inst: SetCoverInstance, tau: float = 1.0, weights: str = "area")
     covered = 0
     selected: list[int] = []
     pops = recomputes = pushes = entries = 0
-    while covered < target:
+    done = False
+    while not done:
         if not heap:
             raise RuntimeError("infeasible: target exceeds coverable weight")
         _, v = heapq.heappop(heap)
@@ -149,6 +157,8 @@ def greedy_lazy(inst: SetCoverInstance, tau: float = 1.0, weights: str = "area")
             selected.append(v)
             covered += g
             rem[row] = 0
+            done = (float(inst.area[(rem == 0) & (w > 0)].sum()) >= area_target
+                    if weights == "area" and tau < 1.0 else covered >= target)
         else:
             heapq.heappush(heap, (-g, v))
             pushes += 1
@@ -163,6 +173,7 @@ def prune_redundant(inst: SetCoverInstance, selected, tau: float = 1.0, weights:
     Returns (kept, removed_count). Never increases |S| and keeps feasibility.
     """
     w = integer_weights(inst, weights)
+    area_target = inst.target(tau)
     target = integer_target(w, tau)
     cnt = np.zeros(inst.n, dtype=np.int64)
     for v in selected:
@@ -172,10 +183,13 @@ def prune_redundant(inst: SetCoverInstance, selected, tau: float = 1.0, weights:
     for v in reversed(list(selected)):
         row = inst.row(v)
         lost = int(w[row][cnt[row] == 1].sum())
-        if covered - lost >= target:
-            cnt[row] -= 1
+        cnt[row] -= 1
+        if (float(inst.area[cnt > 0].sum()) >= area_target
+                if weights == "area" and tau < 1.0 else covered - lost >= target):
             covered -= lost
             kept.remove(v)
+        else:
+            cnt[row] += 1
     return kept, len(selected) - len(kept)
 
 
