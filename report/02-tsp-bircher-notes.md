@@ -192,9 +192,8 @@ thiểu 150; camera 1–12 m, FOV 90° × 60°, góc tới ≤ 60°; voxel 2 m, 
 tập viewpoint chọn bằng lazy greedy và bằng ILP (TV2). Mọi phương pháp giải trên **cùng một D**. Gap so với Held-Karp
 khi k ≤ 16, so với LKH khi lớn hơn.
 
-Chạy 22/12 trên một bản ghép thử: `main` `9d71e75` (đã có #12, #15) cộng PR #18 (`c9e06e1`) và PR #17 (`3a50a30`);
-config hash `68a8017f53`, LKH `SEED = seed + 1`. **Chạy lại trên `main` sau khi #18 và #17 được merge** để có số chính
-thức. Commit mới hơn của #18 (`64250fb`) cho đúng cùng k và độ dài tour trên seed 0–1 (84/84 dòng).
+Chạy 22/12 trên `main` = `34be8f5` (đã có #12, #15, #18, #17), config hash `68a8017f53`, LKH `SEED = seed + 1`. Lần
+chạy trước đó trên bản ghép thử (#15 + #18 `c9e06e1` + #17) cho đúng cùng 1260/1260 dòng (k, độ phủ, độ dài tour).
 
 Gap (%) so với LKH (hoa_hakanaia: so với Held-Karp), trung vị [Q1; Q3], 30 seed:
 
