@@ -38,7 +38,8 @@ TRI_TOL = 1e-9                # relative tolerance of the triangle check (float 
 
 
 def d_path(out: Path, k: int, seed: int) -> Path:
-    return out / "routing_D" / f"D_lblock_k{k}_s{seed}.npy"
+    # keyed on the grid parameters; routing/ code changes are not seen: delete routing_D/ after them
+    return out / "routing_D" / f"D_lblock_res{RES}_inf{INFLATE}_k{k}_s{seed}.npy"
 
 
 def build_D(job):

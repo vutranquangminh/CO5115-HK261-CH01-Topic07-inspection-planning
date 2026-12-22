@@ -10,12 +10,15 @@ nn, 2opt (from nn), christofides, doubletree, lkh, and heldkarp when k <= 16.
 
 Gap reference: Held-Karp (OPT) when k <= 16, LKH otherwise (not a proven optimum).
 Paired Wilcoxon by seed, Holm-corrected over all tests: greedy vs ILP tour length (LKH) per
-mesh, and nn vs 2opt, 2opt vs lkh per mesh and cover. One JSON per (mesh, seed) in
-<out>/setcover/, so a rerun skips finished jobs.
+mesh, and nn vs 2opt, 2opt vs lkh per mesh and cover; a pair whose lengths are all identical
+gets no test (n/a). One JSON per (mesh, seed) in <out>/setcover/<config hash>/, so a rerun with
+the same config skips finished jobs. Code changes upstream (geometry/, setcover/, routing/) are
+not seen by the hash: delete <out>/setcover/ after them.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import time
 from concurrent.futures import ProcessPoolExecutor
@@ -77,7 +80,7 @@ def paired(rows, a, b, key):
     y = {(r["mesh"], r["seed"]): r["length"] for r in rows if b(r)}
     common = sorted(set(x) & set(y))
     d = np.array([x[s] - y[s] for s in common])
-    p = 1.0 if not np.any(np.abs(d) > 1e-9) else wilcoxon(d).pvalue
+    p = None if not np.any(np.abs(d) > 1e-9) else wilcoxon(d).pvalue  # None: identical, no test
     return dict(test=key, n=len(common), median_diff=float(np.median(d)) if len(d) else "", p=p)
 
 
@@ -89,10 +92,11 @@ def main():
     ap.add_argument("--out", type=Path, default=Path("results/tv3"))
     a = ap.parse_args()
     cfg = yaml.safe_load(a.config.read_text())
-    out = a.out / "setcover"
+    key = hashlib.sha1(json.dumps(cfg, sort_keys=True).encode()).hexdigest()[:10]
+    out = a.out / "setcover" / key  # cached rows are reused only for the same config
     out.mkdir(parents=True, exist_ok=True)
     print(environment(), flush=True)
-    print(f"config {a.config}: tau {cfg['tau']}, candidates {cfg['candidates']}, camera {cfg['camera']}, "
+    print(f"config {a.config} (hash {key}, cache {out}): tau {cfg['tau']}, candidates {cfg['candidates']}, camera {cfg['camera']}, "
           f"voxels {cfg['voxels']}, distance {cfg.get('distance')}; seeds 0..{a.seeds - 1}; "
           f"covers {COVERS}; heldkarp when k <= {HK_MAX}, else gap to LKH; LKH SEED = seed + 1", flush=True)
     jobs = [(m, s, cfg, out) for m in cfg["meshes"] for s in range(a.seeds)]
@@ -130,13 +134,18 @@ def main():
                                 f"{mesh} {cover}: nn vs 2opt"))
             tests.append(paired(ok, on(cover=cover, method="2opt"), on(cover=cover, method="lkh"),
                                 f"{mesh} {cover}: 2opt vs lkh"))
-    for t, p in zip(tests, holm([t["p"] for t in tests])):
+    real = [t for t in tests if t["p"] is not None]
+    for t, p in zip(real, holm([t["p"] for t in real])):
         t["p_holm"] = p
+    for t in tests:
+        if t["p"] is None:
+            t["p"] = t["p_holm"] = "n/a (identical)"
     write_csv(tests, a.out / "setcover_tests.csv")
     print("\n== paired Wilcoxon by seed, Holm over all tests (median diff = first - second) ==")
     for t in tests:
+        fmt = lambda v: v if isinstance(v, str) else f"{v:.2e}"
         print(f"  {t['test']:40s} n={t['n']:<3d} median diff {t['median_diff']:9.3f}  "
-              f"p={t['p']:.2e}  p_holm={t['p_holm']:.2e}")
+              f"p={fmt(t['p'])}  p_holm={fmt(t['p_holm'])}")
 
 
 if __name__ == "__main__":
