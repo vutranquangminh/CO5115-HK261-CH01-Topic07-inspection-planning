@@ -23,6 +23,14 @@ from .reduction import vertex_cover_to_set_cover
 METHODS = ("greedy", "lazy", "incremental", "ilp", "lp")
 
 
+class ILPNotCertified(RuntimeError):
+    """The ILP did not certify an optimum; result preserves status, incumbent and bound."""
+
+    def __init__(self, result: ILPResult):
+        self.result = result
+        super().__init__(f"ILP did not certify an optimum (status {result.status})")
+
+
 def set_cover(Vis, areas, tau, method, counters: dict | None = None, prune: bool = False,
               time_limit: float = 60.0) -> list[int]:
     """Choose candidates so that the seen area is at least tau of the coverable area.
@@ -30,7 +38,11 @@ def set_cover(Vis, areas, tau, method, counters: dict | None = None, prune: bool
     method: greedy (recompute every gain), lazy (heap, same result as greedy), incremental
     (gain updates by column, same result), ilp (exact, HiGHS), lp (LP relaxation, rounded).
     prune: drop redundant viewpoints afterwards (reverse delete); never makes the cover larger.
-    Raises ValueError for a bad tau or method, RuntimeError if the ILP finds no solution in time.
+    The ILP method raises ILPNotCertified (a RuntimeError) if no certified optimum
+    is returned. The supplied counters retain ilp_status and ilp_bound even on failure.
+    The exception's result or solve_ilp exposes a timed incumbent without calling it optimal.
+    Invalid tau, method or input dimensions raise ValueError.
+    coverage_global uses all faces. covered_fraction_of_coverable uses visible faces.
     """
     if counters is None:
         counters = {}
@@ -47,10 +59,10 @@ def set_cover(Vis, areas, tau, method, counters: dict | None = None, prune: bool
         counters.update(res.counters)
     elif method == "ilp":
         res = solve_ilp(inst, tau, time_limit=time_limit)
-        if not res.selected:
-            raise RuntimeError(f"ILP returned no solution (status {res.status})")
-        selected = list(res.selected)
         counters.update(ilp_status=res.status, ilp_bound=res.bound)
+        if res.status != "optimal" or not res.selected:
+            raise ILPNotCertified(res)
+        selected = list(res.selected)
     elif method == "lp":
         selected, bound = lp_rounding(inst, tau)
         counters.update(lp_bound=bound)
@@ -60,12 +72,18 @@ def set_cover(Vis, areas, tau, method, counters: dict | None = None, prune: bool
     if prune:
         selected, removed = prune_redundant(inst, selected, tau)
         counters["pruned"] = removed
-    counters["k"] = len(selected)
-    counters["coverable_fraction"] = inst.coverable_area() / float(np.sum(areas))
-    counters["covered_fraction_of_coverable"] = inst.covered_area(selected) / inst.coverable_area()
+    if not inst.is_feasible(selected, tau):
+        raise RuntimeError("selected viewpoints fail the original area threshold")
+    covered = inst.covered_area(selected)
+    total = float(inst.area.sum())
+    coverable = inst.coverable_area()
+    counters.update(k=len(selected), coverable_fraction=coverable / total,
+                    covered_fraction_of_coverable=covered / coverable,
+                    coverage_global=covered / total, global_target_feasible=coverable >= tau * total,
+                    global_target_met=covered >= tau * total)
     return selected
 
 
 __all__ = ["set_cover", "METHODS", "SetCoverInstance", "GreedyResult", "greedy_naive",
            "greedy_incremental", "greedy_lazy", "prune_redundant", "GREEDY_VARIANTS", "ILPResult",
-           "solve_ilp", "solve_lp", "lp_rounding", "vertex_cover_to_set_cover"]
+           "solve_ilp", "solve_lp", "lp_rounding", "vertex_cover_to_set_cover", "ILPNotCertified"]

@@ -170,3 +170,147 @@ def test_set_cover_small_hand_case():
         vis[fs, v] = True
     for method in METHODS:
         assert sorted(set_cover(sp.csr_matrix(vis), np.ones(6), 1.0, method)) == [0, 2]
+
+
+@pytest.mark.parametrize("method", ["greedy", "lazy", "incremental", "lp", "ilp"])
+def test_global_and_coverable_are_distinct(method):
+    from setcover import set_cover
+
+    counts = {}
+    assert set_cover([[1], [0]], [1, 3], 0.95, method, counts) == [0]
+    assert counts["coverable_fraction"] == counts["coverage_global"] == 0.25
+    assert counts["covered_fraction_of_coverable"] == 1
+    assert not counts["global_target_feasible"]
+    assert not counts["global_target_met"]
+
+
+def test_possible_global_target_can_be_missed():
+    from setcover import set_cover
+
+    counts = {}
+    set_cover([[1, 0], [0, 1], [0, 0]], [92, 4, 4], 0.95, "lazy", counts)
+    assert counts["global_target_feasible"] and not counts["global_target_met"]
+    assert counts["coverage_global"] == pytest.approx(0.92)
+
+
+def test_invalid_area_and_empty_visibility():
+    from setcover import set_cover
+
+    for area in (np.nan, np.inf, -1):
+        with pytest.raises(ValueError):
+            set_cover([[1]], [area], 1, "lazy")
+    with pytest.raises(ValueError, match="no coverable"):
+        set_cover([[0]], [1], 1, "ilp")
+
+
+def test_full_cover_includes_small_faces():
+    inst = SetCoverInstance(sp.eye(2), [1, 1e-12])
+    assert not inst.is_feasible([0], 1.0)
+
+
+@pytest.mark.parametrize("dual", [None, 0.0, 0.5])
+def test_interrupted_solves_cannot_certify_optimum(monkeypatch, dual):
+    from types import SimpleNamespace
+    from setcover import ILPNotCertified, set_cover
+    from setcover.real_study import measure
+
+    result = SimpleNamespace(status=1, x=np.ones(1), fun=1, mip_dual_bound=dual)
+    monkeypatch.setattr("setcover.ilp.milp", lambda *args, **kwargs: result)
+    counts = {}
+    with pytest.raises(ILPNotCertified, match="time_limit") as err:
+        set_cover([[1]], [1], 1, "ilp", counts)
+    assert err.value.result.status == "time_limit"
+    assert err.value.result.selected == [0]
+    assert counts["ilp_status"] == "time_limit"
+    if dual is None:
+        assert np.isnan(counts["ilp_bound"])
+    else:
+        assert counts["ilp_bound"] == dual
+    row = measure(sp.eye(1), [1], 1, 1)
+    assert row["gap_pct"] is None and np.isnan(row["lp_bound"])
+    with pytest.raises(RuntimeError, match="LP relaxation failed"):
+        set_cover([[1]], [1], 1, "lp")
+    result.x = None
+    assert solve_ilp(SetCoverInstance(sp.eye(1), [1])).status == "time_limit"
+
+
+def test_real_study_gap_uses_same_visibility_and_certified_optimum():
+    from setcover.real_study import measure
+
+    # A wins the first greedy step, but B and C alone cover all six faces.
+    vis = sp.csr_matrix([[1, 1, 0], [1, 1, 0], [1, 0, 1], [1, 0, 1], [0, 1, 0], [0, 0, 1]])
+    row = measure(vis, np.ones(6), 1, 10)
+    assert row["k"] == 3 and row["k_ilp"] == 2
+    assert row["lp_bound"] == pytest.approx(2)
+    assert row["gap_pct"] == pytest.approx(50)
+    assert row["coverage_global"] == row["ilp_global"] == 1
+
+
+@pytest.mark.parametrize("method", ["greedy", "lazy", "incremental", "lp"])
+def test_partial_area_with_slivers(method):
+    # The 4998 slivers inflate the first column's rounded weight enough to stop early.
+    areas = np.full(5000, 1e-16)
+    areas[0] = 0.95 - 2e-9
+    areas[1] = 1 - areas[0] - areas[2:].sum()
+    vis = np.zeros((5000, 2), dtype=bool)
+    vis[:, 0] = True
+    vis[1, 0] = False
+    vis[1, 1] = True
+    inst = SetCoverInstance(vis.T, areas)
+    assert not inst.is_feasible([0], 0.95)
+    assert set(set_cover(vis, areas, 0.95, method, prune=True)) == {0, 1}
+
+
+def test_real_summary_retains_missing_certificates():
+    from setcover.real_study import summarize_rows
+
+    common = dict(mesh="fixture", tau=0.95, k=3, coverage_global=0.8,
+                  coverable_fraction=0.84, covered_fraction_of_coverable=0.96,
+                  global_target_feasible=False, global_target_met=False)
+    rows = [dict(common, seed=0, ilp_status="optimal", k_ilp=2, ilp_global=0.8,
+                 gap_pct=50, lp_status="time_limit", lp_bound=float("nan")),
+            dict(common, seed=1, ilp_status="time_limit", k_ilp=3, ilp_global=0.8,
+                 gap_pct=None, lp_status="optimal", lp_bound=1.5)]
+    summary, complete = summarize_rows(rows, dict(meshes=["fixture"], taus=[0.95], seeds=30))
+    assert not complete
+    row = summary[0]
+    assert row["n_total"] == 2
+    assert row["n_certified"] == row["n_lp_certified"] == 1
+    assert row["gap_pct"] == "50.0000 [50.0000, 50.0000]"
+    assert row["lp_bound"] == "1.5000 [1.5000, 1.5000]"
+    assert row["n_eff"] == 1
+    assert "p_holm" not in row
+
+
+
+def test_pipeline_mode_passes_config_and_keeps_outputs_separate(tmp_path, monkeypatch):
+    import csv
+    import json
+    import sys
+    from types import SimpleNamespace
+    from setcover.real_study import main
+
+    cfg = dict(meshes=[dict(name="fixture", path="fixture.stl")],
+               seeds=list(range(10, 40)), tau=0.95, budget_seconds=10)
+    config = tmp_path / "pipeline.yaml"
+    config.write_text(json.dumps(cfg))  # JSON is valid YAML.
+    seen = []
+
+    def prepare(mesh, seed, pipeline, stages):
+        assert pipeline == cfg
+        assert mesh == cfg["meshes"][0]
+        seen.append(seed)
+        return SimpleNamespace(vis=sp.eye(1), areas=np.ones(1))
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["real_study", "--pipeline-config", str(config)])
+    monkeypatch.setattr("experiments.runner.default_stages", lambda: {})
+    monkeypatch.setattr("experiments.runner.prepare_instance", prepare)
+    main()
+    assert seen == cfg["seeds"]
+    out = tmp_path / "results/tv2"
+    assert not (out / "real.csv").exists()
+    with (out / "pipeline_summary.csv").open() as f:
+        row = next(csv.DictReader(f))
+    assert row["n_certified"] == row["n_lp_certified"] == "30"
+    assert row["complete_ilp_pairs"] == "True"

@@ -219,6 +219,9 @@ if __name__ == "__main__":
     gap = pd.read_csv(R / "gap.csv")
     abl = pd.read_csv(R / "ablation.csv")
     sca = pd.read_csv(R / "scaling.csv")
+    for table in (gap, abl):
+        if not table.ilp_status.eq("optimal").all() or table.lp.isna().any():
+            raise ValueError("Cannot label interrupted solves as OPT or LP bounds. Check the raw CSV.")
     t_gap, st = gap_table(gap)
     t_abl = ablation_tables(abl)
     t_sca, sl, med = scaling_table(sca)

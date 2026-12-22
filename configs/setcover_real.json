@@ -1,0 +1,9 @@
+{
+  "meshes": ["BigBen", "solarPlant", "hoa_hakanaia", "mbs_3k"],
+  "seeds": 30,
+  "candidates": 120,
+  "mode": "normal",
+  "camera": {"fov_h_deg": 90, "fov_v_deg": 60, "d_min": 1, "d_max": 18, "theta_deg": 60},
+  "taus": [0.95, 1.0],
+  "time_limit": 10
+}

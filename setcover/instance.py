@@ -24,13 +24,14 @@ class SetCoverInstance:
 
     def __post_init__(self) -> None:
         vis = sp.csr_matrix(self.vis, dtype=bool)
+        vis.sum_duplicates()
         vis.eliminate_zeros()
         vis.sort_indices()
         self.vis = vis
         self.area = np.asarray(self.area, dtype=float)
         if self.area.shape != (vis.shape[1],):
             raise ValueError("area must have one entry per column of vis")
-        if np.any(self.area <= 0):
+        if not np.all(np.isfinite(self.area)) or np.any(self.area <= 0):
             raise ValueError("triangle areas must be positive")
         self.vis_csc = vis.tocsc()
         self.vis_csc.sort_indices()
@@ -58,7 +59,10 @@ class SetCoverInstance:
         """Area that a feasible solution must cover."""
         if not 0 < tau <= 1:
             raise ValueError("tau must be in (0, 1]")
-        return tau * self.coverable_area()
+        area = self.coverable_area()
+        if area == 0:
+            raise ValueError("no coverable faces")
+        return tau * area
 
     def row(self, v: int) -> np.ndarray:
         return self.vis.indices[self.vis.indptr[v]:self.vis.indptr[v + 1]]
@@ -77,4 +81,6 @@ class SetCoverInstance:
 
     def is_feasible(self, selected, tau: float, rtol: float = 1e-9) -> bool:
         t = self.target(tau)
-        return self.covered_area(selected) >= t - rtol * max(1.0, t)
+        if tau == 1.0:
+            return bool(self.covered_mask(selected)[self.coverable()].all())
+        return self.covered_area(selected) >= t - rtol * t

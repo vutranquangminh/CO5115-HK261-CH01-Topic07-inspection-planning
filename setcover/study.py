@@ -65,7 +65,7 @@ def one_run(args):
                 n_faces=inst.n, nnz=inst.nnz, delta=delta, H_delta=harmonic(delta),
                 coverable_frac=inst.coverable_area() / mesh.area.sum(),
                 k_greedy=g.k, k_greedy_count=gc.k, k_prune=len(pruned), k_ilp=ilp.objective, ilp_status=ilp.status,
-                ilp_bound=ilp.bound, lp=lp.objective,
+                ilp_bound=ilp.bound, lp=lp.bound,
                 t_greedy=g.runtime_s, t_ilp=ilp.runtime_s, t_lp=lp.runtime_s,
                 heap_pops=g.counters["heap_pops"], gain_evals=g.counters["gain_evals"],
                 naive_evals=g.k * inst.m,
@@ -128,7 +128,7 @@ def ilp_limits():
             lp = solve_lp(inst, 1.0)
             rows.append(dict(n=n, m=inst.m, seed=seed, k_greedy=g.k, t_greedy=g.runtime_s,
                              k_ilp=ilp.objective, ilp_bound=ilp.bound, ilp_status=ilp.status,
-                             t_ilp=ilp.runtime_s, lp=lp.objective, t_lp=lp.runtime_s))
+                             t_ilp=ilp.runtime_s, lp=lp.bound, t_lp=lp.runtime_s))
             print(rows[-1], flush=True)
     write_csv(rows, OUT / "ilp_limits.csv")
 
