@@ -6,6 +6,7 @@ PORT ?= 8000
 .PHONY: help venv test quick study viz serve run clean-tv5
 
 help:
+	@echo "pipeline   real benchmark meshes, 30 seeds and four pipelines (requires LKH_BIN)"
 	@echo "venv       create .venv and install requirements.txt"
 	@echo "test       run every unit test"
 	@echo "quick      TV5 study smoke test (3 seeds, small sizes) -> results/tv5_quick"
@@ -40,3 +41,7 @@ run: test study viz
 
 clean-tv5:
 	rm -rf results/tv5 results/tv5_quick
+
+.PHONY: pipeline
+pipeline:
+	$(PY) -m experiments --config configs/pipeline.yaml

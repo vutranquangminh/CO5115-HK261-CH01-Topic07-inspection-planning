@@ -7,7 +7,9 @@ from scipy.sparse import csr_matrix
 
 from experiments.runner import (
     coverage,
+    default_stages,
     evaluate,
+    exclusion_rows,
     prepare_instance,
     run_config,
     run_grid,
@@ -103,7 +105,9 @@ def test_evaluate_returns_the_agreed_fields():
     instance = prepare_instance(CFG["meshes"][0], 0, CFG, STAGES)
     result = evaluate(instance, "greedy", "nn", CFG["tau"], STAGES)
     assert set(result) == {"coverage", "n_viewpoints", "tour_length", "time_per_phase", "peak_mem", "counters"}
-    assert result["coverage"] >= CFG["tau"]
+    coverable = coverage(instance.vis, instance.areas, range(len(instance.cands)))
+    assert 0 < coverable < CFG["tau"]  # the underside is unreachable from above ground
+    assert CFG["tau"] <= result["coverage"] / coverable <= 1
     assert result["n_viewpoints"] >= 2 and result["tour_length"] > 0
     assert set(result["time_per_phase"]) == {"load", "candidates", "visibility", "voxels", "setcover", "distance", "tsp"}
     assert result["counters"]["distance"]["los_checks"] > 0  # routing counters are collected
@@ -120,7 +124,9 @@ def test_run_grid_is_reproducible_and_shares_the_distance_matrix():
         assert a["n_viewpoints"] == b["n_viewpoints"] and a["time_distance"] == b["time_distance"]
 
     summary = summarize_rows(rows)
-    assert {s["metric"] for s in summary} == {"coverage", "n_viewpoints", "tour_length", "time_total"}
+    assert {s["metric"] for s in summary} == {
+        "coverage", "coverage_of_coverable", "n_viewpoints", "tour_length", "time_total"
+    }
     assert all(s["n"] == 6 for s in summary)
     tests = significance_rows(rows)
     assert {t["metric"] for t in tests} == {"n_viewpoints", "tour_length"}
@@ -144,4 +150,130 @@ def test_run_config_writes_tables(tmp_path):
     runs = list(csv.DictReader(open(out / "runs.csv")))
     assert len(runs) == 4 and {r["seed"] for r in runs} == {"3", "4"}
     assert (out / "summary.csv").exists() and (out / "tests.csv").exists()
+    assert next(csv.reader(open(out / "exclusions.csv"))) == ["mesh", "pipeline", "seed", "reason"]
     assert json.loads((out / "env.json").read_text())["config"]["tau"] == 0.9
+
+
+def test_exact_signed_rank_with_zeros_and_small_differences():
+    x = np.r_[np.ones(5), np.zeros(25)]
+    row, = pairwise_wilcoxon({"a": x, "b": np.zeros(30)})
+    assert row["n"] == 5 and row["n_pairs"] == 30
+    assert row["p"] == 0.0625
+    assert wilcoxon_signed_rank(np.full(30, 1000.), np.full(30, 1000.005))[1] == 2**-29
+
+
+def test_pairing_on_shared_seed_only():
+    rows = [dict(mesh="m", pipeline=p, seed=s, tour_length=x, n_viewpoints=x)
+            for p, s, x in [("A", 0, 1), ("A", 1, 7), ("B", 1, 5), ("B", 2, 9)]]
+    assert all(t["n_pairs"] == 1 and t["median_diff"] == 2 for t in significance_rows(rows))
+    with pytest.raises(ValueError, match="duplicate"):
+        significance_rows(rows + rows[:1])
+
+
+def test_summaries_use_the_same_successful_seeds_for_every_pipeline():
+    rows = [
+        dict(mesh="m", pipeline="A", seed=0, coverage=0.5, coverage_of_coverable=0.9,
+             n_viewpoints=2, tour_length=10, time_total=1),
+        dict(mesh="m", pipeline="A", seed=1, coverage=0.6, coverage_of_coverable=0.91,
+             n_viewpoints=3, tour_length=9, time_total=2),
+        dict(mesh="m", pipeline="B", seed=1, coverage=0.7, coverage_of_coverable=0.92,
+             n_viewpoints=4, tour_length=8, time_total=3),
+        dict(mesh="m", pipeline="B", seed=2, coverage=0.8, coverage_of_coverable=0.93,
+             n_viewpoints=5, tour_length=7, time_total=4),
+    ]
+    summaries = summarize_rows(rows)
+    assert len(summaries) == 10
+    assert {row["n"] for row in summaries} == {1}
+    assert {row["pipeline"] for row in summaries} == {"A", "B"}
+
+
+def test_exclusion_rows_records_failure_and_target_miss():
+    rows = [
+        dict(mesh="m", pipeline="A", seed=0, status="ok", target_met=True),
+        dict(mesh="m", pipeline="A", seed=1, status="failed", error="timeout"),
+        dict(mesh="m", pipeline="B", seed=2, status="ok", target_met=False),
+    ]
+    assert exclusion_rows(rows) == [
+        dict(mesh="m", pipeline="A", seed=1, reason="timeout"),
+        dict(mesh="m", pipeline="B", seed=2, reason="below_target"),
+    ]
+
+
+def test_solver_options_and_failure_isolation():
+    calls = []
+
+    def solve(D, method, **kw):
+        calls.append(kw)
+        if method == "lkh":
+            raise FileNotFoundError("missing LKH")
+        return list(range(len(D)))
+
+    pipelines = [dict(name="a", setcover="greedy", tsp="lkh", tsp_options={"runs": 2}),
+                 CFG["pipelines"][0]]
+    failed, ok = run_grid(dict(CFG, seeds=[4], pipelines=pipelines, budget_seconds=10),
+                          dict(STAGES, solve_tour=solve))
+    assert calls[0]["seed"] == 5 and calls[0]["time_limit"] == 10 and calls[0]["runs"] == 2
+    assert failed["status"] == "failed" and ok["status"] == "ok"
+    assert all(s["pipeline"] == ok["pipeline"] for s in summarize_rows([failed, ok]))
+
+
+def test_real_pipeline_filters_and_caches(tmp_path):
+    import yaml
+    from pathlib import Path
+    from experiments.runner import _run_cache_dir
+
+    cfg = yaml.safe_load(Path("configs/pipeline.yaml").read_text())
+    cfg.update(seeds=1, meshes=cfg["meshes"][:1], pipelines=cfg["pipelines"][:1], cache_dir=tmp_path)
+    row, = run_grid(cfg)
+    assert row["status"] == "ok" and row["target_met"]
+    assert row["cnt_distance_n_snapped"] == 0
+    assert row["coverage"] <= row["coverage_of_coverable"] <= 1 + 1e-10
+    run_dir = _run_cache_dir(cfg)
+    path = run_dir / row["pipeline"] / "D_hoa_hakanaia_0.npy"
+    idx = np.load(path.with_suffix(".indices.npy"))
+    assert np.load(path).shape == (len(idx), len(idx))
+    with np.load(run_dir / "Vis_hoa_hakanaia_0.npz") as vis:
+        assert len(vis["cands"]) + row["cnt_candidates_rejected"] == cfg["candidates"]["n"]
+        assert max(idx) < len(vis["cands"])
+    other = {**cfg, "voxels": {**cfg["voxels"], "res": 1.0}}
+    assert _run_cache_dir(other) != run_dir
+
+
+def test_budget_and_set_cover_options():
+    options = {}
+
+    def cover(vis, areas, tau, method, seed, time_limit, **kw):
+        options.update(seed=seed, time_limit=time_limit, **kw)
+        return STAGES["set_cover"](vis, areas, tau, method)
+
+    pipeline = dict(name="a", setcover="ilp", tsp="nn", setcover_options={"prune": True})
+    row, = run_grid(dict(CFG, seeds=[3], pipelines=[pipeline], budget_seconds=5),
+                    dict(STAGES, set_cover=cover))
+    assert row["status"] == "ok"
+    assert options == {"seed": 3, "time_limit": 5, "prune": True}
+
+
+def test_unmet_coverable_target_is_excluded():
+    def incomplete(vis, areas, tau, method):
+        return [0]
+
+    rows = run_grid(dict(CFG, seeds=1), dict(STAGES, set_cover=incomplete))
+    assert all(row["status"] == "ok" and not row["target_met"] for row in rows)
+    assert not summarize_rows(rows) and not significance_rows(rows)
+
+
+def test_density_sizes_candidates_from_the_surface_and_all_of_them_are_free(tmp_path):
+    import yaml
+    from pathlib import Path
+    from geometry import candidate_count, load_mesh
+
+    cfg = yaml.safe_load(Path("configs/pipeline.yaml").read_text())
+    cfg.update(seeds=1, meshes=cfg["meshes"][:1], cache_dir=tmp_path)
+    cfg["candidates"] = {"density": 0.5, "n": 20, "mode": "normal"}
+    mesh_cfg = cfg["meshes"][0]
+    expected = candidate_count(load_mesh(mesh_cfg["path"]), 0.5, floor=20)
+    instance = prepare_instance(mesh_cfg, 0, cfg, default_stages())
+    assert expected > 20
+    assert len(instance.cands) == expected                      # none filtered away afterwards
+    assert instance.counters["candidates"]["rejected"] == 0
+    assert instance.counters["candidates"]["rejected_infeasible"] > 0   # the sampler did the rejecting

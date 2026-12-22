@@ -6,6 +6,7 @@ inside the solid, or closer to the solid than the UAV radius.
 from __future__ import annotations
 
 import math
+import warnings
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -52,13 +53,14 @@ class FlatGrid:
 
 @dataclass
 class VoxelGrid:
-    """Axis-aligned occupancy grid. Space outside the grid is free."""
+    """Axis-aligned occupancy grid. The floor extends beyond the stored grid."""
 
     origin: np.ndarray  # world position of the min corner of cell (0, 0, 0)
     res: float  # edge length of a voxel
     blocked: np.ndarray  # bool (nx, ny, nz)
     inflate: float = 0.0
     stats: dict = field(default_factory=dict)
+    floor: float | None = None
     _flat: FlatGrid | None = field(default=None, repr=False, compare=False)
 
     @property
@@ -91,6 +93,8 @@ class VoxelGrid:
         free = np.ones(len(idx), dtype=bool)
         i = idx[inside]
         free[inside] = ~self.blocked[i[:, 0], i[:, 1], i[:, 2]]
+        if self.floor is not None:
+            free &= self.origin[2] + idx[:, 2] * self.res >= self.floor - 1e-9
         return free
 
     def expanded_to(self, points: np.ndarray, margin: int = 2) -> "VoxelGrid":
@@ -104,7 +108,11 @@ class VoxelGrid:
         blocked = np.zeros(tuple(hi - lo), dtype=bool)
         sx, sy, sz = -lo
         blocked[sx : sx + shape[0], sy : sy + shape[1], sz : sz + shape[2]] = self.blocked
+        if self.floor is not None:
+            z = self.origin[2] + np.arange(lo[2], hi[2]) * self.res
+            blocked[:, :, z < self.floor - 1e-9] = True
         return VoxelGrid(
+            floor=self.floor,
             origin=self.origin + lo * self.res,
             res=self.res,
             blocked=blocked,
@@ -142,6 +150,22 @@ def _sample_triangles(vertices: np.ndarray, faces: np.ndarray, step: float):
             yield pts.reshape(-1, 3)
 
 
+def interior_mask(surface: np.ndarray) -> np.ndarray:
+    """Vote by parity of contiguous surface runs along six axial rays, O(N).
+
+    Four odd votes tolerate an open roof and base. Preserve closed components
+    even if sampling merges adjacent walls. This is a heuristic for open meshes.
+    """
+    votes = np.zeros_like(surface, dtype=np.uint8)
+    for axis in range(3):
+        for reverse in (False, True):
+            wall = np.flip(surface, axis) if reverse else surface
+            starts = wall & ~np.roll(wall, 1, axis)
+            odd = np.cumsum(starts, axis=axis, dtype=np.uint8) & 1
+            votes += np.flip(odd, axis) if reverse else odd
+    return ndimage.binary_fill_holes(surface) | (votes >= 4)
+
+
 def build_voxels(
     mesh,
     res: float,
@@ -149,19 +173,16 @@ def build_voxels(
     *,
     conservative: bool = False,
     fill_interior: bool = True,
+    ground: float | str | None = "auto",
 ) -> VoxelGrid:
     """Voxelise ``mesh`` and block every cell within ``inflate`` of the solid.
 
     ``mesh`` is any object with ``.vertices`` (n, 3) and ``.faces`` (m, 3).
 
-    Steps: (1) mark cells hit by surface samples spaced ``res / 2``; (2) fill the
-    interior: every cell not 6-connected to the grid border through non-surface cells is
-    solid; (3) block cells whose centre is within ``inflate`` of a solid cell centre
-    (Euclidean distance transform).
-
-    Clearance is measured between cell centres, so the true clearance of a free cell can
-    be short by up to ``sqrt(3) * res``. ``conservative=True`` adds that slack to
-    ``inflate``.
+    Surface samples are spaced res/2. Six-ray voting supplements closed
+    component filling. Positive radii include half a cell diagonal (a full
+    diagonal in conservative mode). The default floor is the lowest vertex.
+    Set ground=None for an isolated object without a ground plane.
 
     Cost: O(A / res^2) surface samples for surface area A, plus O(N) for the fill and the
     distance transform over N = nx * ny * nz cells. Memory O(N).
@@ -175,7 +196,11 @@ def build_voxels(
     if vertices.ndim != 2 or vertices.shape[1] != 3 or faces.ndim != 2 or faces.shape[1] != 3:
         raise ValueError("mesh needs vertices (n, 3) and triangular faces (m, 3)")
 
-    radius = inflate + (SQRT3 * res if conservative else 0.0)
+    radius = inflate
+    if inflate > 0 or conservative:
+        radius += SQRT3 * res * (1.0 if conservative else 0.5)
+    if 0 < inflate < res:
+        warnings.warn("UAV radius below voxel resolution, using discretisation margin", stacklevel=2)
     n_pad = int(math.ceil(radius / res)) + 2
     vmin, vmax = vertices.min(axis=0), vertices.max(axis=0)
     origin = vmin - n_pad * res
@@ -187,15 +212,29 @@ def build_voxels(
         np.clip(idx, 0, shape - 1, out=idx)
         surface[idx[:, 0], idx[:, 1], idx[:, 2]] = True
 
-    solid = surface
-    if fill_interior:
-        labels, _ = ndimage.label(~surface)  # 6-connectivity
-        solid = labels != labels[0, 0, 0]  # the corner cell is outside thanks to the padding
+    solid = interior_mask(surface) if fill_interior else surface
+    if fill_interior and solid.sum() <= 1.01 * surface.sum():
+        warnings.warn("Little interior detected, check mesh openings and resolution", stacklevel=2)
 
     dist = ndimage.distance_transform_edt(~solid) * res
     blocked = dist <= radius + 1e-9
 
+    inflated = int(blocked.sum() - solid.sum())
+    if ground == "auto":
+        ground = vmin[2]
+    floor = None if ground is None else float(ground) + inflate
+    if floor is not None:
+        blocked[:, :, origin[2] + np.arange(shape[2]) * res < floor - 1e-9] = True
+
+    # Inflation can seal a previously accessible cavity. Match the search
+    # graph's 26 neighbours when determining reachability from exterior air.
+    before_fill = int(blocked.sum())
+    if fill_interior:
+        blocked = ndimage.binary_fill_holes(blocked, structure=np.ones((3, 3, 3), bool))
+
     stats = {
+        "n_enclosed": int(blocked.sum()) - before_fill,
+        "n_inflated": inflated,
         "shape": tuple(int(s) for s in shape),
         "n_cells": int(blocked.size),
         "n_surface": int(surface.sum()),
@@ -203,4 +242,4 @@ def build_voxels(
         "n_blocked": int(blocked.sum()),
         "n_free": int(blocked.size - blocked.sum()),
     }
-    return VoxelGrid(origin=origin, res=float(res), blocked=blocked, inflate=float(inflate), stats=stats)
+    return VoxelGrid(origin=origin, res=float(res), blocked=blocked, inflate=float(inflate), stats=stats, floor=floor)

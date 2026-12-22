@@ -1,6 +1,14 @@
-# Reviewers requested automatically on every PR; the last matching pattern wins.
-# The review ring of PLAN.md goes here once every member's GitHub account is known:
-# each module is owned by its author and by the member who consumes its output.
-*               @vutranquangminh
-/routing/       @vutranquangminh
-/experiments/   @vutranquangminh
+# Default reviewer, followed by the consumer of each module (PLAN.md).
+*                         @vutranquangminh
+/geometry/                @datphamthanh-hcmut
+/setcover/                @hoangthieu-bk
+/tsp/                     @vutranquangminh
+/bircher/                 @vutranquangminh
+/routing/                 @TrNgTien
+/experiments/             @TrNgTien
+/configs/pipeline.yaml    @TrNgTien
+/report/04-routing-notes.md @TrNgTien
+/tests/test_routing.py    @TrNgTien
+/tests/test_experiments.py @TrNgTien
+/extensions/              @NHViet03
+/viz/                     @NHViet03

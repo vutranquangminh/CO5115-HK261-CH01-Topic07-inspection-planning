@@ -47,3 +47,26 @@ python -m venv .venv
 ```
 
 Python 3.10 or newer. More in [docs/02-getting-started.md](./docs/02-getting-started.md).
+
+## Run the four benchmark pipelines
+
+Use Python 3.12 for the same environment as CI. Install the dependencies above and
+build Keld Helsgaun's LKH-3 separately. The commands below reproduce the macOS build
+from the [mirror credited by TV3](https://github.com/c4v4/LKH3/tree/5bd63680970445d4a595ca2c966ac593b0b32ad1).
+They disable the fork's custom algorithm changes and fix a compilation typo in the
+unused CVRPTW code. The checkout and executable stay under the ignored `.local/` directory.
+
+```bash
+git clone https://github.com/c4v4/LKH3.git .local/LKH3
+git -C .local/LKH3 checkout 5bd63680970445d4a595ca2c966ac593b0b32ad1
+sed -i.bak '337s/petalP +=/P +=/' .local/LKH3/SRC/Penalty_CVRPTW.c
+make -C .local/LKH3 CUSTOM=
+export LKH_BIN="$PWD/.local/LKH3/LKH"
+make test
+make pipeline
+```
+
+The [benchmark config](configs/pipeline.yaml) runs four meshes and 30 seeds with
+greedy or ILP followed by NN + 2-opt or LKH. Check `results/pipeline/runs.csv`
+for failures and both coverage denominators before interpreting the summaries.
+See [experiment details](experiments/README.md) and [routing notes](report/04-routing-notes.md).
