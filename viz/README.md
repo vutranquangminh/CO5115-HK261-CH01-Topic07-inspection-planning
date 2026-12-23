@@ -20,6 +20,11 @@ make serve                                                 # viewer at http://lo
 python -m viz --out results/tv5/viz [--config results/tv5/chosen.json] [--fps 15] [--seconds 12]
 ```
 
+## Live demo for the video
+
+`make demo PART=tv1` (`tv1` to `tv5`, or `all`) runs one member's part on solarPlant, seed 0, with the team settings, and
+waits for Enter before each step. Without `make`: `python -m viz.demo tv1`. Pictures go to `results/demo/`.
+
 ## Outputs
 
 `results/tv5/viz/corner.{gif,png}` (two-phase vs joint on the counterexample) and `box.{gif,png}` (two-phase greedy,

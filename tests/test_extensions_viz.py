@@ -98,3 +98,20 @@ def test_pipeline_demo_legs_match_real_pipeline():
         flown += float(np.linalg.norm(np.diff(seg, axis=0), axis=1).sum())
     assert flown == pytest.approx(plans[0]["length"], rel=0.02)
     assert plans[0]["coverage"] > 0
+
+
+def test_every_part_of_the_video_demo_runs(tmp_path, capsys):
+    import yaml
+    from viz.demo import PARTS, Demo
+
+    cfg = yaml.safe_load(open("configs/pipeline.yaml", encoding="utf-8"))
+    cfg.pop("cache_dir")
+    cfg["candidates"] = {"n": 40, "mode": "normal"}
+    demo = Demo(cfg, "hoa_hakanaia", 0, tmp_path, pause=False)
+    for part in PARTS.values():
+        part(demo)
+    text = capsys.readouterr().out
+    assert "greedy  A B C" in text and "ilp     B C" in text  # the six-triangle example
+    assert "same length: True" in text  # A* against Dijkstra
+    assert "20.0 m" in text and "0.4 m" in text  # the corner counterexample
+    assert {p.name for p in tmp_path.iterdir()} == {"tv1_one_viewpoint.png", "tv3_nn_2opt.png", "tv5_corner.gif"}
