@@ -80,15 +80,15 @@ a resolution recommendation for every structure.
 ## Integrated study
 
 Run `make pipeline` with Python 3.12 and LKH-3 as described in the README.
-The experiment uses the four original repository STL files, 150 normal-offset
-candidates per seed, a 90° × 60° camera, 1–12 m range and a 60° incidence limit.
+The experiment uses the four original repository STL files, 0.2 normal-offset
+candidates per m² with a minimum of 150 per seed, a 90° × 60° camera, 1–12 m range and a 60° incidence limit.
 The 2 m grid trades resolution for tractable searches. We use the 0.4 m UAV radius,
 A* and smoothing. The fixed configuration is in `configs/pipeline.yaml`.
 
 Each candidate seed 0–29 defines a different instance. Greedy and ILP share
 the filtered candidate pool. NN + 2-opt and LKH share the same distance matrix
 for a given selection. LKH uses seed + 1, one run and at most 100 trials.
-NN + 2-opt has a 10,000-round cap. Each cover or tour solver has a 10 s
+NN + 2-opt has a 10,000-round cap. Each cover or tour solver has a 60 s
 acceptance budget. This design measures variation across candidate sets.
 It does not isolate LKH variance on a single fixed distance matrix.
 
@@ -105,54 +105,81 @@ p-value of 0.0625, even if another 25 pairs are equal.
 
 ### Observations on the four meshes
 
-The clean run at commit `024a88db54a9d65e48f065b6da89657cc9efb1a7` used an Apple M3 Pro with 36 GiB RAM and
-Python 3.15.2. It completed all 480 combinations. Each cell below is the median
-[Q1, Q3] over the same 30 seeds for every pipeline on that mesh. No selected
-camera required snapping. All 480 rows met the target; `exclusions.csv` contains only its header.
+The run of 24/12/2026 used an Apple M5 Pro with 48 GB RAM, Python 3.14.7, NumPy 2.5.5 and SciPy 1.18.1, one
+process, on `4eb3c13` plus the metric and budget changes of the branch that added this table. It completed all 480
+combinations. The coverage, camera and length medians equal those of the run of 23/12 on an Apple M2 (issue #22). Each cell below is the median
+[Q1, Q3] over the same 30 seeds for every pipeline on that mesh.
+All 480 rows met the target; `exclusions.csv` contains only its header.
 Each of the 48 comparisons had 30 shared seeds before removing ties.
 
 | Mesh | Pipeline | Total coverage (%) | Coverage of coverable area (%) | Cameras | Closed length (m) |
 |---|---|---:|---:|---:|---:|
-| hoa_hakanaia | greedy+2opt | 93.81 [92.50, 94.55] | 95.70 [95.45, 96.03] | 15.00 [14.00, 15.75] | 118.61 [115.42, 121.70] |
-| hoa_hakanaia | greedy+lkh | 93.81 [92.50, 94.55] | 95.70 [95.45, 96.03] | 15.00 [14.00, 15.75] | 115.76 [113.03, 119.95] |
-| hoa_hakanaia | ilp+2opt | 93.36 [92.39, 94.46] | 95.46 [95.11, 95.74] | 14.00 [13.00, 14.00] | 117.15 [113.26, 124.60] |
-| hoa_hakanaia | ilp+lkh | 93.36 [92.39, 94.46] | 95.46 [95.11, 95.74] | 14.00 [13.00, 14.00] | 113.83 [110.05, 117.17] |
-| BigBen | greedy+2opt | 56.08 [54.75, 57.53] | 95.21 [95.12, 95.39] | 57.00 [55.00, 58.75] | 525.53 [511.58, 551.00] |
-| BigBen | greedy+lkh | 56.08 [54.75, 57.53] | 95.21 [95.12, 95.39] | 57.00 [55.00, 58.75] | 503.09 [491.62, 528.68] |
-| BigBen | ilp+2opt | 56.06 [54.70, 57.53] | 95.13 [95.08, 95.19] | 56.00 [55.00, 57.00] | 527.94 [512.31, 548.87] |
-| BigBen | ilp+lkh | 56.06 [54.70, 57.53] | 95.13 [95.08, 95.19] | 56.00 [55.00, 57.00] | 503.99 [489.53, 527.88] |
-| solarPlant | greedy+2opt | 60.26 [57.38, 64.12] | 95.55 [95.24, 95.82] | 27.00 [25.00, 28.75] | 312.99 [281.00, 333.96] |
-| solarPlant | greedy+lkh | 60.26 [57.38, 64.12] | 95.55 [95.24, 95.82] | 27.00 [25.00, 28.75] | 301.11 [275.93, 323.92] |
-| solarPlant | ilp+2opt | 60.08 [57.37, 64.12] | 95.40 [95.21, 95.72] | 27.00 [25.00, 28.00] | 311.36 [275.67, 330.14] |
-| solarPlant | ilp+lkh | 60.08 [57.37, 64.12] | 95.40 [95.21, 95.72] | 27.00 [25.00, 28.00] | 304.53 [273.32, 323.71] |
-| mbs_3k | greedy+2opt | 27.23 [25.55, 29.10] | 95.50 [95.30, 95.64] | 43.00 [41.00, 46.00] | 581.17 [548.63, 598.01] |
-| mbs_3k | greedy+lkh | 27.23 [25.55, 29.10] | 95.50 [95.30, 95.64] | 43.00 [41.00, 46.00] | 548.65 [522.71, 572.75] |
-| mbs_3k | ilp+2opt | 27.21 [25.52, 29.10] | 95.33 [95.24, 95.51] | 43.00 [41.00, 46.00] | 573.79 [548.45, 608.09] |
-| mbs_3k | ilp+lkh | 27.21 [25.52, 29.10] | 95.33 [95.24, 95.51] | 43.00 [41.00, 46.00] | 548.90 [527.99, 573.29] |
+| hoa_hakanaia | greedy+2opt | 94.88 [94.42, 95.50] | 95.71 [95.32, 96.06] | 14.00 [14.00, 15.00] | 119.99 [116.07, 125.29] |
+| hoa_hakanaia | greedy+lkh | 94.88 [94.42, 95.50] | 95.71 [95.32, 96.06] | 14.00 [14.00, 15.00] | 117.82 [113.81, 120.55] |
+| hoa_hakanaia | ilp+2opt | 94.70 [94.33, 95.06] | 95.36 [95.21, 95.74] | 13.00 [13.00, 13.00] | 118.33 [112.83, 121.14] |
+| hoa_hakanaia | ilp+lkh | 94.70 [94.33, 95.06] | 95.36 [95.21, 95.74] | 13.00 [13.00, 13.00] | 113.28 [110.52, 117.11] |
+| BigBen | greedy+2opt | 94.73 [94.57, 94.90] | 95.15 [95.10, 95.23] | 80.00 [77.25, 81.00] | 670.96 [652.91, 681.50] |
+| BigBen | greedy+lkh | 94.73 [94.57, 94.90] | 95.15 [95.10, 95.23] | 80.00 [77.25, 81.00] | 637.84 [628.37, 650.17] |
+| BigBen | ilp+2opt | 94.64 [94.44, 94.85] | 95.04 [95.02, 95.08] | 73.00 [72.00, 74.00] | 650.93 [637.17, 660.04] |
+| BigBen | ilp+lkh | 94.64 [94.44, 94.85] | 95.04 [95.02, 95.08] | 73.00 [72.00, 74.00] | 620.28 [607.27, 628.06] |
+| solarPlant | greedy+2opt | 94.61 [93.89, 95.33] | 95.56 [95.29, 95.65] | 39.00 [37.00, 40.75] | 384.88 [370.36, 395.97] |
+| solarPlant | greedy+lkh | 94.61 [93.89, 95.33] | 95.56 [95.29, 95.65] | 39.00 [37.00, 40.75] | 371.04 [356.89, 383.50] |
+| solarPlant | ilp+2opt | 94.60 [94.24, 95.32] | 95.33 [95.29, 95.63] | 35.50 [35.00, 36.75] | 371.85 [360.75, 384.52] |
+| solarPlant | ilp+lkh | 94.60 [94.24, 95.32] | 95.33 [95.29, 95.63] | 35.50 [35.00, 36.75] | 358.45 [346.34, 371.11] |
+| mbs_3k | greedy+2opt | 89.53 [89.28, 89.95] | 95.03 [95.02, 95.09] | 150.00 [148.25, 154.00] | 1122.00 [1106.64, 1147.00] |
+| mbs_3k | greedy+lkh | 89.53 [89.28, 89.95] | 95.03 [95.02, 95.09] | 150.00 [148.25, 154.00] | 1069.04 [1056.24, 1085.67] |
+| mbs_3k | ilp+2opt | 89.60 [89.31, 89.96] | 95.03 [95.01, 95.06] | 139.00 [137.00, 141.75] | 1091.29 [1070.38, 1102.78] |
+| mbs_3k | ilp+lkh | 89.60 [89.31, 89.96] | 95.03 [95.01, 95.06] | 139.00 [137.00, 141.75] | 1044.92 [1025.44, 1051.16] |
 
-On mbs_3k, greedy + 2-opt reached a median 95.50% of coverable area but only
-27.23% of total area. A tour solver can reorder the selected cameras but cannot
-recover unobserved faces. A follow-up study should vary the number of candidates
-and cell width independently, using the same seeds. These measurements alone
-cannot distinguish geometric occlusion from loss due to sampling or voxelisation.
+On mbs_3k, greedy + 2-opt reached a median 95.03% of coverable area and
+89.53% of total area. A tour solver can reorder the selected cameras but cannot
+recover unobserved faces. These measurements alone cannot distinguish geometric
+occlusion from loss due to sampling or voxelisation.
 
 The runner recorded native process and child RSS separately in `env.json`; Python
-tracing was off. No tests ran during the benchmark. The 10 s setting is an
-acceptance cap per set-cover and tour stage, not an interruptible shared time
-budget: ILP and LKH receive native limits, while greedy and 2-opt are checked
-after returning. All measured solver calls stayed well below the cap:
+tracing was off. The 60 s setting is an acceptance cap per set-cover and tour stage, not an interruptible shared time
+budget: ILP and LKH receive native limits, while greedy and 2-opt are checked after returning. The slowest ILP call
+took 5.49 s:
 
 | Solver stage | Calls | Median [Q1, Q3] (ms) | Maximum (ms) |
 |---|---:|---:|---:|
-| Greedy set cover | 120 | 1.14 [0.78, 1.48] | 1.91 |
-| ILP set cover | 120 | 20.02 [11.18, 51.04] | 404.03 |
-| NN + 2-opt | 240 | 0.63 [0.39, 0.87] | 1.92 |
-| LKH | 240 | 11.36 [10.13, 14.46] | 44.86 |
+| Greedy set cover | 240 | 1.78 [0.74, 2.98] | 6.25 |
+| ILP set cover | 240 | 251.67 [79.02, 773.33] | 5488.40 |
+| NN + 2-opt | 240 | 0.66 [0.33, 1.36] | 3.11 |
+| LKH | 240 | 20.15 [16.39, 33.05] | 134.41 |
+
+The greedy and ILP rows count each cover twice, because both tour solvers record
+the time of the same cover: 120 distinct covers each.
+
+### Coverage path metrics
+
+Same run. Overlap is the area share of the seen surface that two or more cameras see. A turn is a heading change above
+45 degrees on the flown path. Flight time takes, per leg, the slower of 2 m/s and 1 rad/s of yaw, without acceleration
+or hover. The definitions are in `experiments/README.md`.
+
+| Mesh | Pipeline | Overlap (%) | Turns | Turn angle (deg) | Flight time (s) | Computation (s) |
+|---|---|---:|---:|---:|---:|---:|
+| hoa_hakanaia | greedy+2opt | 38.4 [32.3, 43.0] | 13.0 [12.0, 14.0] | 1262 [1141, 1354] | 60.0 [58.0, 62.6] | 0.02 [0.02, 0.02] |
+| hoa_hakanaia | greedy+lkh | 38.4 [32.3, 43.0] | 13.0 [12.0, 13.0] | 1239 [1127, 1324] | 58.9 [56.9, 60.3] | 0.03 [0.03, 0.03] |
+| hoa_hakanaia | ilp+2opt | 24.2 [21.5, 27.3] | 12.0 [11.0, 13.0] | 1142 [1039, 1212] | 59.2 [56.4, 60.6] | 0.10 [0.08, 0.22] |
+| hoa_hakanaia | ilp+lkh | 24.2 [21.5, 27.3] | 12.0 [10.0, 12.0] | 1093 [994, 1167] | 56.6 [55.3, 58.6] | 0.12 [0.10, 0.24] |
+| BigBen | greedy+2opt | 25.9 [24.0, 28.2] | 61.5 [57.0, 64.0] | 5837 [5628, 6150] | 335.5 [326.5, 340.7] | 1.09 [1.06, 1.16] |
+| BigBen | greedy+lkh | 25.9 [24.0, 28.2] | 62.0 [58.0, 64.8] | 5808 [5660, 6174] | 318.9 [314.2, 325.1] | 1.12 [1.08, 1.19] |
+| BigBen | ilp+2opt | 17.3 [16.4, 18.4] | 52.0 [49.5, 56.0] | 5243 [4950, 5557] | 325.5 [318.6, 330.0] | 1.42 [1.27, 1.53] |
+| BigBen | ilp+lkh | 17.3 [16.4, 18.4] | 52.0 [47.2, 55.0] | 5251 [4843, 5372] | 310.1 [303.6, 314.0] | 1.44 [1.29, 1.55] |
+| solarPlant | greedy+2opt | 26.0 [23.8, 28.5] | 52.0 [48.0, 57.8] | 5676 [5074, 6212] | 192.4 [185.3, 198.2] | 0.10 [0.08, 0.11] |
+| solarPlant | greedy+lkh | 26.0 [23.8, 28.5] | 52.5 [50.2, 57.0] | 5794 [5333, 5997] | 185.8 [178.4, 191.8] | 0.11 [0.10, 0.12] |
+| solarPlant | ilp+2opt | 17.8 [15.3, 19.5] | 47.5 [44.0, 55.2] | 5128 [4827, 5808] | 185.9 [180.4, 192.3] | 0.14 [0.13, 0.20] |
+| solarPlant | ilp+lkh | 17.8 [15.3, 19.5] | 48.0 [45.2, 54.0] | 5177 [4643, 5834] | 179.2 [173.2, 185.6] | 0.16 [0.14, 0.21] |
+| mbs_3k | greedy+2opt | 31.8 [29.7, 33.7] | 146.5 [138.0, 151.0] | 14566 [13749, 15031] | 573.4 [560.4, 584.2] | 11.42 [10.99, 12.08] |
+| mbs_3k | greedy+lkh | 31.8 [29.7, 33.7] | 140.5 [136.2, 146.0] | 14181 [13596, 14865] | 546.6 [538.3, 554.4] | 11.47 [11.04, 12.11] |
+| mbs_3k | ilp+2opt | 21.5 [20.6, 22.6] | 136.0 [128.0, 140.0] | 13576 [12774, 14139] | 554.0 [548.1, 561.3] | 10.93 [10.34, 11.47] |
+| mbs_3k | ilp+lkh | 21.5 [20.6, 22.6] | 132.5 [127.0, 139.8] | 13482 [12914, 13966] | 530.8 [525.1, 537.8] | 10.97 [10.38, 11.51] |
 
 All reported medians use 30 shared seeds per mesh and pipeline; none were
 excluded for solver failure or missed target. The complete row-level list is
-`results/pipeline/runs.csv`, and excluded rows with reasons are in
-`results/pipeline/exclusions.csv`. `results/pipeline/summary.csv` now uses the
+`report/data/pipeline/runs.csv`, and excluded rows with reasons are in
+`report/data/pipeline/exclusions.csv`. `report/data/pipeline/summary.csv` uses the
 intersection of target-meeting seeds across all pipelines for each mesh.
 
 ### Fixed-grid scaling diagnostic

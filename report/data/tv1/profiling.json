@@ -1,0 +1,130 @@
+{
+  "mesh": "mbs",
+  "n_faces": 2499,
+  "n_views": 800,
+  "times_s": {
+    "load_mesh": 0.004356332996394485,
+    "bvh_build": 0.028992999985348433,
+    "generate_candidates": 0.3244424590084236,
+    "visibility_matrix": 0.23318570799892768,
+    "total": 0.5909774999890942
+  },
+  "funnel": {
+    "total_pairs": 1999200,
+    "pass_range": 110657,
+    "pass_range_pct": 5.535064025610244,
+    "pass_frustum": 32635,
+    "pass_frustum_pct": 1.6324029611844737,
+    "pass_incidence_rays_cast": 9120,
+    "pass_incidence_pct": 0.4561824729891957,
+    "visible_nnz": 6346,
+    "visible_pct": 0.31742697078831533,
+    "occluded_rays": 2774,
+    "occluded_of_rays_pct": 30.416666666666668
+  },
+  "counters": {
+    "candidates": {
+      "proposals": 3200,
+      "rejected_ground": 4,
+      "rejected_inside": 160,
+      "rejected_infeasible": 0,
+      "accepted": 800,
+      "acceptance_rate": 0.25
+    },
+    "visibility": {
+      "total_pairs": 1999200,
+      "pass_range": 110657,
+      "pass_frustum": 32635,
+      "pass_incidence": 9120,
+      "rays_cast": 9120,
+      "visible_pairs": 6346,
+      "bvh_nodes": 899,
+      "bvh_node_visits": 268934,
+      "ray_tri_tests": 149547,
+      "coverable_faces": 2116,
+      "coverable_area_fraction": 0.9029974163213966
+    }
+  },
+  "cprofile_top_tottime": [
+    {
+      "function": "bvh.py:152:any_hit_before",
+      "calls": 4,
+      "tottime_s": 0.041136324,
+      "tottime_pct": 17.645261262274037,
+      "cumtime_s": 0.197517835,
+      "cumtime_pct": 84.72448346463177
+    },
+    {
+      "function": "numeric.py:1563:cross",
+      "calls": 2998,
+      "tottime_s": 0.034829965000000004,
+      "tottime_pct": 14.940173851724344,
+      "cumtime_s": 0.089746276,
+      "cumtime_pct": 38.496305293009506
+    },
+    {
+      "function": "bvh.py:260:_moller_trumbore_any",
+      "calls": 1498,
+      "tottime_s": 0.030731441,
+      "tottime_pct": 13.182128413106629,
+      "cumtime_s": 0.13529850200000001,
+      "cumtime_pct": 58.035750014617406
+    },
+    {
+      "function": "visibility.py:45:visibility_matrix",
+      "calls": 1,
+      "tottime_s": 0.023039859000000003,
+      "tottime_pct": 9.882855150133391,
+      "cumtime_s": 0.233113166,
+      "cumtime_pct": 99.99295799366655
+    },
+    {
+      "function": "numeric.py:1427:normalize_axis_tuple",
+      "calls": 17988,
+      "tottime_s": 0.018444207,
+      "tottime_pct": 7.911568648926035,
+      "cumtime_s": 0.029760118000000002,
+      "cumtime_pct": 12.765483306337831
+    },
+    {
+      "function": "~:0:<built-in method numpy._core._multiarray_umath.c_einsum>",
+      "calls": 6012,
+      "tottime_s": 0.015083019000000001,
+      "tottime_pct": 6.469800531492393,
+      "cumtime_s": 0.015083019000000001,
+      "cumtime_pct": 6.469800531492393
+    },
+    {
+      "function": "~:0:<method 'reduce' of 'numpy.ufunc' objects>",
+      "calls": 11360,
+      "tottime_s": 0.014309283,
+      "tottime_pct": 6.137909576237693,
+      "cumtime_s": 0.014309658000000001,
+      "cumtime_pct": 6.138070430984299
+    },
+    {
+      "function": "numeric.py:1489:moveaxis",
+      "calls": 8994,
+      "tottime_s": 0.013226354000000001,
+      "tottime_pct": 5.673391523202784,
+      "cumtime_s": 0.048933811,
+      "cumtime_pct": 20.98996205041897
+    },
+    {
+      "function": "~:0:<method 'nonzero' of 'numpy.ndarray' objects>",
+      "calls": 9,
+      "tottime_s": 0.005133834,
+      "tottime_pct": 2.2021375125095126,
+      "cumtime_s": 0.005133834,
+      "cumtime_pct": 2.2021375125095126
+    },
+    {
+      "function": "~:0:<built-in method builtins.len>",
+      "calls": 63349,
+      "tottime_s": 0.004260829,
+      "tottime_pct": 1.8276655176790666,
+      "cumtime_s": 0.004260829,
+      "cumtime_pct": 1.8276655176790666
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "lam": 1.0,
+  "aco": {
+    "n_ants": 20,
+    "n_iter": 50,
+    "alpha": 2.0,
+    "beta": 4.0,
+    "rho": 0.3,
+    "local_search": true
+  },
+  "lkh": {
+    "runs": 10,
+    "seed": 1
+  }
+}
