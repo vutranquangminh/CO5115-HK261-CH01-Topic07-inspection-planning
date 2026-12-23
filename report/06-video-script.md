@@ -28,10 +28,18 @@ TV4 nói trước TV3 vì TSP cần ma trận khoảng cách D.
    make demo-viz DEMO_MESH=solarPlant
    ```
 
-3. Quay màn hình 1920 × 1080, cỡ chữ terminal từ 18 trở lên, tắt thông báo. Thu thử 10 giây để nghe lại tiếng.
-4. **Tên trên màn hình:** 5 giây đầu của mỗi phần là thẻ tên gồm họ tên, vai trò và tên phần. Sau đó giữ tên ở góc dưới trong suốt phần nói.
-5. Chạy sẵn các lệnh trước khi quay. Lệnh dài thì quay kết quả đã có, không ngồi chờ trên video.
-6. Đặt tên file `<thứ tự>-<TVx>.mp4`, ví dụ `1-TV1.mp4`, rồi gửi cho TV5 ghép.
+3. Chạy demo của phần mình. Mỗi bước chờ nhấn Enter, nên người nói tự quyết định nhịp:
+
+   ```bash
+   make demo PART=tv1        # tv1, tv2, tv3, tv4, tv5 hoặc all
+   python -m viz.demo tv1    # nếu máy không có make (bật .venv trước)
+   ```
+
+   Demo chạy mã thật trên solarPlant, seed 0, với cấu hình chung của nhóm. Hình được lưu trong `results/demo/` và tự mở. Bước đầu có thể mất vài giây; riêng TV5 cần khoảng một phút để tính khoảng cách giữa mọi ứng viên, nên cắt đoạn chờ khi dựng. Số trong demo là của **một seed**, chỉ để minh họa; kết quả nói trên video lấy từ bảng 30 seed.
+4. Quay màn hình 1920 × 1080, cỡ chữ terminal từ 18 trở lên, tắt thông báo. Thu thử 10 giây để nghe lại tiếng.
+5. **Tên trên màn hình:** 5 giây đầu của mỗi phần là thẻ tên gồm họ tên, vai trò và tên phần. Sau đó giữ tên ở góc dưới trong suốt phần nói.
+6. Chạy sẵn các lệnh trước khi quay. Lệnh dài thì quay kết quả đã có, không ngồi chờ trên video.
+7. Đặt tên file `<thứ tự>-<TVx>.mp4`, ví dụ `1-TV1.mp4`, rồi gửi cho TV5 ghép.
 
 **Lời thoại là gợi ý, hãy nói lại bằng lời của mình.** Người chấm đánh giá việc hiểu thuật toán, chứng minh và độ phức tạp, nên đừng đọc nguyên văn. Lời thoại dài khoảng 3,5 đến 4 phút ở tốc độ nói chậm rãi; thời gian còn lại dành cho thẻ tên, chỉ vào hình và demo. Sau khi thu, kiểm tra phần của mình đủ 4 phút. Nếu một câu không tự giải thích được, xem lại phần báo cáo tương ứng trước khi quay.
 
@@ -88,6 +96,8 @@ Nguồn: `report/01-geometry-notes.md`.
 
 > Kết quả của phần này là ma trận Vis: hàng là tam giác, cột là viewpoint. Bạn Đạt sẽ trình bày cách chọn ít viewpoint nhất từ ma trận này.
 
+**Demo:** `make demo PART=tv1`. Bước 2 và 3 đi cùng bốn kiểm tra và BVH (1:10–3:25), bước 4 mở hình vùng nhìn của một viewpoint. Tỷ lệ loại trong demo khác số 99,54 % vì demo dùng solarPlant, không phải mbs.
+
 **Cần tự giải thích được:** vì sao mesh hở thì phải dùng winding number để biết một điểm nằm trong hay ngoài; vì sao cận O(log n) chỉ là kỳ vọng.
 
 ---
@@ -138,7 +148,7 @@ Nguồn: `report/03-setcover-notes.md`.
 >
 > Đã có tập viewpoint, ta cần biết khoảng cách bay giữa chúng. Mời bạn Minh.
 
-**Demo tùy chọn** (khoảng 10 giây): `.venv/bin/python -m pytest -q tests/test_setcover.py`.
+**Demo:** `make demo PART=tv2`. Bước 1 đi cùng ví dụ sáu tam giác (0:40), bước 2 đi cùng kết quả (3:25).
 
 **Cần tự giải thích được:** độ phức tạp O(k · nnz) của greedy trực tiếp; vì sao cận xấu nhất của lazy greedy không tốt hơn; vì sao τ tính trên phần diện tích nhìn thấy được.
 
@@ -197,7 +207,9 @@ Nguồn: `report/04-routing-notes.md` cho thuật toán. Số kết quả lấy 
 
 > Chọn viewpoint bằng ILP cho tour ngắn hơn greedy trên cả bốn mesh, và khác biệt có ý nghĩa thống kê. Nhưng ở 15 trên 120 trường hợp, ILP dùng ít viewpoint hơn mà tour lại dài hơn. Bạn Tiến sẽ quay lại điểm này. Trước đó, bạn Hoàng sẽ trình bày cách tìm thứ tự bay.
 
-**Demo tùy chọn:** sinh đồ thị log-log trước khi quay bằng `.venv/bin/python -m experiments.scaling --out results/scaling --k 3 --seed 0`. Lệnh này chạy vài phút.
+**Demo:** `make demo PART=tv4`. Bước 1 đi cùng phần voxel (0:00), bước 2 và 3 đi cùng A* (0:55). Số ô mở rộng trong demo là của một cặp điểm.
+
+**Hình log-log:** sinh đồ thị log-log trước khi quay bằng `.venv/bin/python -m experiments.scaling --out results/scaling --k 3 --seed 0`. Lệnh này chạy vài phút.
 
 **Cần tự giải thích được:** vì sao ước lượng nhất quán thì A* dừng được ngay khi lấy đích ra; Wilcoxon kiểm định điều gì; Holm khác Bonferroni ở đâu.
 
@@ -259,7 +271,7 @@ Nguồn: `report/02-tsp-bircher-notes.md`.
 >
 > Bircher đưa khoảng cách vào việc chọn vị trí chụp. Bạn Tiến sẽ cho thấy vì sao điều đó quan trọng.
 
-**Demo tùy chọn** (khoảng 10 giây): `.venv/bin/python -m pytest -q tests/test_tsp.py tests/test_tsplib.py`. Các test LKH bị bỏ qua nếu chưa đặt `LKH_BIN`.
+**Demo:** `make demo PART=tv3`. Bước 1 so các tour (2:25), bước 2 mở hình nearest neighbour cạnh 2-opt (0:30). Đặt `LKH_BIN` để có dòng LKH; thiếu nó thì demo bỏ dòng này và cột gap. Quãng bay ghi trên hình ngắn hơn bảng dưới 1 m vì hình vẽ lại đường bay.
 
 **Cần tự giải thích được:** vì sao số đỉnh bậc lẻ luôn chẵn; độ phức tạp O(k² · 2^k) của Held-Karp; vì sao gap so với LKH không phải gap so với tối ưu.
 
@@ -306,6 +318,8 @@ Nguồn: `report/05-joint-problem-notes.md`.
 **4:15 – Kết luận.**
 
 > Tóm lại, nhóm đã xây dựng một pipeline hoàn chỉnh từ mesh tới đường bay, đo khoảng cách tới tối ưu ở từng pha, và chỉ ra khi nào việc tách hai pha gây mất mát. Hạn chế chính là khoảng cách bay được tính trên mô hình lưới, và nhóm mới thử trên bốn mesh. Mã nguồn, cấu hình và seed đều nằm trong repository. Cảm ơn thầy cô đã theo dõi.
+
+**Demo:** `make demo PART=tv5`. Bước 1 đi cùng phản ví dụ (0:00), bước 2 so ILP + 2-opt, distance-aware greedy và ACO (3:05).
 
 **Chuẩn bị hình:** `.venv/bin/python -m viz --out results/tv5/viz` sinh `corner.gif`. File `solarPlant_joint.gif` do `python -m extensions.real_study --animate solarPlant` sinh sau khi chạy nghiên cứu.
 
