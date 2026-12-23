@@ -1,11 +1,13 @@
 """TV5 study on the real modules and benchmark meshes: joint methods against the two-phase pipeline.
 
 Usage: python -m extensions.real_study --config configs/tv5_real_study.json [--workers 6]
+       python -m extensions.real_study --config configs/tv5_density_study.json
        python -m extensions.real_study --config configs/tv5_real_study.json --animate solarPlant
 
 Every method on one (mesh, candidate seed) gets the same candidates, Vis and D (D over all candidates), and the
 same target: tau times the coverable area, the convention of setcover/. Randomised methods all evaluate
-n_ants * n_iter plans. Parameters are chosen on the tuning mesh only.
+n_ants * n_iter plans. Parameters are chosen on the tuning mesh only. A config with "lkh" options adds the ILP + LKH
+pipeline and needs LKH_BIN. A config with "chosen" parameters skips R1 and "stages" selects the experiments to run.
 
 - R1 tuning: lam, then beta, rho, alpha of the ACO, one after the other
 - R2 main comparison: report meshes x candidate seeds, one run per method, tests paired by candidate seed
@@ -42,11 +44,16 @@ from extensions.study import md_table, save_fig, write_csv  # noqa: E402
 from setcover import set_cover  # noqa: E402
 from tsp import solve_tour  # noqa: E402
 
-DETERMINISTIC = ["greedy2p", "ilp2opt", "dagreedy"]
+DETERMINISTIC = ["greedy2p", "ilp2opt", "ilp_lkh", "dagreedy"]  # LKH: one run per instance, fixed seed
 RANDOMISED = ["ilp_restart", "aco", "aco_nophero"]
 METHODS = DETERMINISTIC + RANDOMISED
-PAIRS = [("dagreedy", "greedy2p"), ("dagreedy", "ilp2opt"), ("aco", "ilp2opt"), ("aco", "ilp_restart"),
-         ("aco", "dagreedy"), ("aco", "aco_nophero"), ("aco_nophero", "ilp_restart")]
+PAIRS = [("dagreedy", "greedy2p"), ("dagreedy", "ilp2opt"), ("dagreedy", "ilp_lkh"), ("aco", "ilp2opt"),
+         ("aco", "ilp_lkh"), ("aco", "ilp_restart"), ("aco", "dagreedy"), ("aco", "aco_nophero"), ("aco_nophero", "ilp_restart")]
+
+
+def active(names: list[str], chosen: dict) -> list[str]:
+    """The methods to run: ilp_lkh only when the config gives LKH options."""
+    return [m for m in names if m != "ilp_lkh" or chosen.get("lkh")]
 
 
 def largest_component(D: np.ndarray) -> np.ndarray:
@@ -57,12 +64,13 @@ def largest_component(D: np.ndarray) -> np.ndarray:
 
 def load_instance(cfg: dict, mesh_cfg: dict, seed: int, n: int | None = None):
     """(Instance, D, coverable fraction of the area) over the reachable candidates. D is cached under <out>/cache."""
-    cfg = dict(cfg, candidates=dict(cfg["candidates"], n=n or cfg["candidates"]["n"]))
+    if n:  # an explicit size overrides the density rule, where n is only the minimum
+        cfg = dict(cfg, candidates={"n": n, "mode": cfg["candidates"]["mode"]})
     stages = default_stages()
     inst = prepare_instance(mesh_cfg, seed, cfg, stages)
     key = hashlib.sha256(json.dumps([cfg["voxels"], cfg["distance"], mesh_cfg], sort_keys=True).encode()).hexdigest()[:8]
-    path = Path(cfg["out"]) / "cache" / f"D_{mesh_cfg['name']}_{cfg['candidates']['n']}_{seed}_{key}.npz"
     pos = inst.cands[:, :3]
+    path = Path(cfg["out"]) / "cache" / f"D_{mesh_cfg['name']}_{len(pos)}_{seed}_{key}.npz"
     if path.is_file() and np.array_equal(np.load(path)["pos"], pos):
         D = np.load(path)["D"]
     else:
@@ -105,10 +113,12 @@ def solve(method: str, inst, D, reach: float, tau: float, chosen: dict, seed: in
     if method in ("greedy2p", "dagreedy"):
         lam = 0.0 if method == "greedy2p" else chosen["lam"]
         plan = distance_aware_greedy(vis, areas, tau * reach, D, lam=lam, counters=c)
-    elif method in ("ilp2opt", "ilp_restart"):
+    elif method in ("ilp2opt", "ilp_lkh", "ilp_restart"):
         sel = [int(v) for v in set_cover(vis, areas, tau, "ilp", counters=c)]
         if method == "ilp2opt":
             plan = [sel[i] for i in solve_tour(D[np.ix_(sel, sel)], "2opt", counters=c)]
+        elif method == "ilp_lkh":
+            plan = [sel[i] for i in solve_tour(D[np.ix_(sel, sel)], "lkh", counters=c, **chosen["lkh"])]
         else:
             plan = restart_tour(D, sel, aco["n_ants"] * aco["n_iter"], seed, c)
     else:
@@ -138,7 +148,7 @@ def job_tune(cfg, seed, method, chosen):
 def job_main(cfg, mesh, seed, chosen):
     inst, D, reach = load_instance(cfg, mesh, seed)
     return [{"mesh": mesh["name"], "seed": seed, **solve(m, inst, D, reach, cfg["tau"], chosen, seed)}
-            for m in METHODS]
+            for m in active(METHODS, chosen)]
 
 
 def job_fixed(cfg, mesh, seed, chosen):
@@ -159,7 +169,7 @@ def job_gap(cfg, mesh, seed, chosen):
     ex = exact_small(inst.vis, inst.areas, g["tau"] * reach, D)
     base = {"mesh": mesh["name"], "seed": seed, "joint": ex["joint"]["length"], "k_joint": len(ex["joint"]["order"])}
     rows = [dict(base, method="exact2p", length=ex["two_phase"]["length"], viewpoints=ex["two_phase"]["k"])]
-    for m in METHODS:
+    for m in active(METHODS, chosen):
         r = solve(m, inst, D, reach, g["tau"], chosen, seed)
         rows.append(dict(base, method=m, length=r["length"], viewpoints=r["viewpoints"]))
     return rows
@@ -168,7 +178,7 @@ def job_gap(cfg, mesh, seed, chosen):
 # ---------------------------------------------------------------- experiments
 def tune(cfg, pool) -> tuple[dict, list[dict]]:
     """Coordinate-wise search on the tuning mesh; ties go to the earlier value of the grid."""
-    chosen = {"lam": 1.0, "aco": dict(cfg["aco"])}
+    chosen = {"lam": 1.0, "aco": dict(cfg["aco"]), "lkh": cfg.get("lkh")}
     seeds, rows = cfg["tuning"]["seeds"], []
 
     def score(param, value, method, ch):
@@ -208,7 +218,7 @@ def paired_tests(rows, metric, meshes, pairs) -> list[dict]:
     out = []
     for mesh in meshes:
         x = {m: np.array([r[metric] for r in rows if r["mesh"] == mesh and r["method"] == m], float)
-             for m in METHODS}
+             for m in {m for pair in pairs for m in pair}}
         for a, b in pairs:
             w, p = wilcoxon_signed_rank(x[a], x[b])
             out.append({"test": "wilcoxon", "metric": metric, "mesh": mesh, "a": a, "b": b, "n": len(x[a]),
@@ -217,24 +227,31 @@ def paired_tests(rows, metric, meshes, pairs) -> list[dict]:
     return add_holm(out)
 
 
-def fixed_tests(fixed, main_rows, meshes, n_iter) -> list[dict]:
-    """R3: one-sample Wilcoxon against the deterministic methods, Mann-Whitney between randomised methods."""
+def fixed_tests(fixed, main_rows, meshes, chosen, similar_time_iters) -> list[dict]:
+    """R3: one-sample Wilcoxon against the deterministic methods, Mann-Whitney between randomised methods.
+
+    The ACO stopped at `similar_time_iters` iterations is also tested against the full ilp_restart run.
+    """
+    n_iter = chosen["aco"]["n_iter"]
     out = []
     for mesh in meshes:
         x = {m: np.array([r["length"] for r in fixed if (r["mesh"], r["method"], r["n_iter"]) == (mesh, m, n_iter)])
              for m in RANDOMISED}
-        for m in ("ilp2opt", "dagreedy"):
+        for m in active(["ilp2opt", "ilp_lkh", "dagreedy"], chosen):
             det = next(r["length"] for r in main_rows if (r["mesh"], r["seed"], r["method"]) == (mesh, 0, m))
             ref = np.full_like(x["aco"], det)
             w, p = wilcoxon_signed_rank(x["aco"], ref)
             out.append({"test": "wilcoxon one-sample", "metric": "length (fixed)", "mesh": mesh, "a": "aco", "b": m,
                         "n": len(ref), "median_diff": float(np.median(x["aco"]) - det),
                         "effect": rank_biserial(x["aco"], ref), "statistic": w, "p": p})
-        for m in ("ilp_restart", "aco_nophero"):
-            u, p = sps.mannwhitneyu(x["aco"], x[m], alternative="two-sided")
-            out.append({"test": "mann-whitney", "metric": "length (fixed)", "mesh": mesh, "a": "aco", "b": m,
-                        "n": len(x[m]), "median_diff": float(np.median(x["aco"]) - np.median(x[m])),
-                        "effect": float(2 * u / (len(x["aco"]) * len(x[m])) - 1), "statistic": float(u),
+        short = np.array([r["length"] for r in fixed
+                          if (r["mesh"], r["method"], r["n_iter"]) == (mesh, "aco", similar_time_iters)])
+        for a, xa, m in (("aco", x["aco"], "ilp_restart"), ("aco", x["aco"], "aco_nophero"),
+                         (f"aco, {similar_time_iters} it", short, "ilp_restart")):
+            u, p = sps.mannwhitneyu(xa, x[m], alternative="two-sided")
+            out.append({"test": "mann-whitney", "metric": "length (fixed)", "mesh": mesh, "a": a, "b": m,
+                        "n": len(x[m]), "median_diff": float(np.median(xa) - np.median(x[m])),
+                        "effect": float(2 * u / (len(xa) * len(x[m])) - 1), "statistic": float(u),
                         "p": float(p)})
     return add_holm(out)
 
@@ -268,15 +285,17 @@ def col(rows, mesh, method, key) -> np.ndarray:
 
 
 def report(cfg, chosen, tuning, main_rows, fixed, gap, scale, tests, out, figs) -> None:
-    """summary.md and the figures."""
-    meshes, its = [m["name"] for m in cfg["report_meshes"]], cfg["convergence_iters"]
-    each = [(me, m) for me in meshes for m in METHODS]
-    md = ["# TV5 real-mesh study", f"Chosen on the tuning mesh: `{json.dumps(chosen)}`", "## R1 tuning"]
+    """summary.md and the figures; experiments that did not run are left out."""
+    methods, prefix = active(METHODS, chosen), cfg.get("figure_prefix", "real")
+    meshes, its = [m["name"] for m in cfg["report_meshes"]], cfg.get("convergence_iters")
+    each = [(me, m) for me in meshes for m in methods]
+    md = ["# TV5 real-mesh study", f"Chosen on the tuning mesh: `{json.dumps(chosen)}`"]
     rows = []
     for key in dict.fromkeys((r["param"], r["value"]) for r in tuning):
         sel = [r for r in tuning if (r["param"], r["value"]) == key]
         rows.append([*key, cell([r["length"] for r in sel], 2), cell([r["viewpoints"] for r in sel])])
-    md.append(md_table(["parameter", "value", "length (m)", "viewpoints"], rows))
+    if tuning:
+        md += ["## R1 tuning", md_table(["parameter", "value", "length (m)", "viewpoints"], rows)]
 
     md.append("## R2 main comparison, median [q1, q3]")
     md.append(md_table(["mesh", "method", "length (m)", "viewpoints", "coverage of total (%)", "time (s)"],
@@ -298,70 +317,75 @@ def report(cfg, chosen, tuning, main_rows, fixed, gap, scale, tests, out, figs) 
         [[r["metric"], r["mesh"], r["a"], r["b"], r["test"], r["n"], f"{r['median_diff']:.2f}", f"{r['effect']:.2f}",
           f"{r['p']:.2e}", f"{r['p_holm']:.2e}"] for r in tests])]
 
-    md.append(f"## R3 fixed instance (candidate seed 0), {cfg['solver_seeds']} solver seeds")
-    final = [r for r in fixed if r["n_iter"] == chosen["aco"]["n_iter"]]
-    seed0 = [r for r in main_rows if r["seed"] == 0]
-    md.append(md_table(["mesh", *METHODS],
-                       [[me, *[f"{col(seed0, me, m, 'length')[0]:.1f}" for m in DETERMINISTIC],
-                         *[cell(col(final, me, m, "length")) for m in RANDOMISED]] for me in meshes]))
-    conv = {(me, m): np.array([np.percentile(col([r for r in fixed if r["n_iter"] == i], me, m, "length"), [25, 50, 75])
-                               for i in its]) for me in meshes for m in ("aco", "aco_nophero")}
-    md.append(md_table(["mesh", "method", *[f"{i} it" for i in its]],
-                       [[*k, *[f"{x:.1f}" for x in q[:, 1]]] for k, q in conv.items()]))
+    if fixed:
+        md.append(f"## R3 fixed instance (candidate seed 0), {cfg['solver_seeds']} solver seeds")
+        final = [r for r in fixed if r["n_iter"] == chosen["aco"]["n_iter"]]
+        seed0 = [r for r in main_rows if r["seed"] == 0]
+        md.append(md_table(["mesh", *methods],
+                           [[me, *[f"{col(seed0, me, m, 'length')[0]:.1f}" for m in active(DETERMINISTIC, chosen)],
+                             *[cell(col(final, me, m, "length")) for m in RANDOMISED]] for me in meshes]))
+        conv = {(me, m): np.array([np.percentile(col([r for r in fixed if r["n_iter"] == i], me, m, "length"), [25, 50, 75])
+                                   for i in its]) for me in meshes for m in ("aco", "aco_nophero")}
+        md.append(md_table(["mesh", "method", *[f"{i} it" for i in its]],
+                           [[*k, *[f"{x:.1f}" for x in q[:, 1]]] for k, q in conv.items()]))
 
-    md.append("## R4 gap to the exact joint optimum (%), instances with a zero-length optimum skipped")
-    rows = []
-    for me in meshes:
-        for m in ["exact2p", *METHODS]:
-            g = np.array([100 * (r["length"] / r["joint"] - 1) for r in gap
-                          if (r["mesh"], r["method"]) == (me, m) and r["joint"] > 1e-9])
-            if len(g):
-                rows.append([me, m, cell(g, 2), f"{g.max():.2f}", f"{int((g < 1e-6).sum())}/{len(g)}"])
-    md.append(md_table(["mesh", "method", "gap % median [q1, q3]", "max", "at optimum"], rows))
+    if gap:
+        md.append("## R4 gap to the exact joint optimum (%), instances with a zero-length optimum skipped")
+        rows = []
+        for me in meshes:
+            for m in ["exact2p", *methods]:
+                g = np.array([100 * (r["length"] / r["joint"] - 1) for r in gap
+                              if (r["mesh"], r["method"]) == (me, m) and r["joint"] > 1e-9])
+                if len(g):
+                    rows.append([me, m, cell(g, 2), f"{g.max():.2f}", f"{int((g < 1e-6).sum())}/{len(g)}"])
+        md.append(md_table(["mesh", "method", "gap % median [q1, q3]", "max", "at optimum"], rows))
 
-    slopes = {}
-    for m, qs in (("dagreedy", ("time", "peak_mb", "S", "cnt_insertion_evals", "cnt_gain_updates")),
-                  ("aco", ("time", "peak_mb", "cnt_steps"))):
-        r = [x for x in scale if x["method"] == m]
-        for q in qs:
-            slopes[m, q] = np.polyfit(np.log([x["V"] for x in r]), np.log([x[q] for x in r]), 1)[0]
-    md += ["## R5 scaling", md_table(
-        ["method", "V", "F", "nnz", "S", "time (s)", "peak MB", "counters"],
-        [[r["method"], r["V"], r["F"], r["nnz"], r["S"], f"{r['time']:.4f}", f"{r['peak_mb']:.2f}",
-          {k[4:]: v for k, v in r.items() if k.startswith("cnt_")}] for r in scale]),
-        "log-log slopes: " + ", ".join(f"{m} {q} {v:.2f}" for (m, q), v in slopes.items())]
+    if scale:
+        slopes = {}
+        for m, qs in (("dagreedy", ("time", "peak_mb", "S", "cnt_insertion_evals", "cnt_gain_updates")),
+                      ("aco", ("time", "peak_mb", "cnt_steps"))):
+            r = [x for x in scale if x["method"] == m]
+            for q in qs:
+                slopes[m, q] = np.polyfit(np.log([x["V"] for x in r]), np.log([x[q] for x in r]), 1)[0]
+        md += ["## R5 scaling", md_table(
+            ["method", "V", "F", "nnz", "S", "time (s)", "peak MB", "counters"],
+            [[r["method"], r["V"], r["F"], r["nnz"], r["S"], f"{r['time']:.4f}", f"{r['peak_mb']:.2f}",
+              {k[4:]: v for k, v in r.items() if k.startswith("cnt_")}] for r in scale]),
+            "log-log slopes: " + ", ".join(f"{m} {q} {v:.2f}" for (m, q), v in slopes.items())]
     (out / "summary.md").write_text("\n\n".join(md) + "\n")
 
     fig, ax = plt.subplots(1, len(meshes), figsize=(5 * len(meshes), 4), squeeze=False)
     for a, me in zip(ax[0], meshes):
-        a.boxplot([col(main_rows, me, m, "length") for m in METHODS], tick_labels=METHODS)
+        a.boxplot([col(main_rows, me, m, "length") for m in methods], tick_labels=methods)
         a.set(title=f"{me}, {cfg['report_seeds']} candidate seeds", ylabel="tour length (m)")
         a.tick_params(axis="x", rotation=30)
         a.grid(alpha=0.3, axis="y")
-    save_fig(fig, "real_compare_box.png", out, figs)
+    save_fig(fig, f"{prefix}_compare_box.png", out, figs)
 
-    fig, ax = plt.subplots(1, len(meshes), figsize=(5 * len(meshes), 4), squeeze=False)
-    x = np.array(its) * chosen["aco"]["n_ants"]
-    for a, me in zip(ax[0], meshes):
-        for m, mk in (("aco", "o"), ("aco_nophero", "s")):
-            q = conv[me, m]
-            a.plot(x, q[:, 1], marker=mk, label=m)
-            a.fill_between(x, q[:, 0], q[:, 2], alpha=0.2)
-        a.axhline(np.median(col(final, me, "ilp_restart", "length")), color="k", ls="--", label="ilp_restart (final)")
-        a.set(title=f"{me}, candidate seed 0", xlabel="plans evaluated", ylabel="best length (m), median and IQR",
-              xscale="log")
-        a.grid(alpha=0.3)
+    if fixed:
+        fig, ax = plt.subplots(1, len(meshes), figsize=(5 * len(meshes), 4), squeeze=False)
+        x = np.array(its) * chosen["aco"]["n_ants"]
+        for a, me in zip(ax[0], meshes):
+            for m, mk in (("aco", "o"), ("aco_nophero", "s")):
+                q = conv[me, m]
+                a.plot(x, q[:, 1], marker=mk, label=m)
+                a.fill_between(x, q[:, 0], q[:, 2], alpha=0.2)
+            a.axhline(np.median(col(final, me, "ilp_restart", "length")), color="k", ls="--", label="ilp_restart (final)")
+            a.set(title=f"{me}, candidate seed 0", xlabel="plans evaluated", ylabel="best length (m), median and IQR",
+                  xscale="log")
+            a.grid(alpha=0.3)
+            a.legend()
+        save_fig(fig, f"{prefix}_convergence.png", out, figs)
+
+    if scale:
+        fig, a = plt.subplots(figsize=(6, 4))
+        for m, mk in (("dagreedy", "o"), ("aco", "s")):
+            r = [q for q in scale if q["method"] == m]
+            a.loglog([q["V"] for q in r], [q["time"] for q in r], marker=mk, label=f"{m}, slope {slopes[m, 'time']:.2f}")
+        a.set(xlabel="|V|", ylabel="time (s)", title=f"{cfg['tuning']['mesh']['name']} (aco: 2 iterations)")
+        a.grid(alpha=0.3, which="both")
         a.legend()
-    save_fig(fig, "real_convergence.png", out, figs)
-
-    fig, a = plt.subplots(figsize=(6, 4))
-    for m, mk in (("dagreedy", "o"), ("aco", "s")):
-        r = [q for q in scale if q["method"] == m]
-        a.loglog([q["V"] for q in r], [q["time"] for q in r], marker=mk, label=f"{m}, slope {slopes[m, 'time']:.2f}")
-    a.set(xlabel="|V|", ylabel="time (s)", title=f"{cfg['tuning']['mesh']['name']} (aco: 2 iterations)")
-    a.grid(alpha=0.3, which="both")
-    a.legend()
-    save_fig(fig, "real_scaling.png", out, figs)
+        save_fig(fig, f"{prefix}_scaling.png", out, figs)
 
 
 def animate(cfg, mesh_name, out, figs) -> None:
@@ -388,6 +412,7 @@ def run(cfg: dict, workers: int = 6) -> dict:
     names = [m["name"] for m in meshes]
     if tm["name"] in names:
         raise ValueError("the tuning mesh must not be a report mesh")
+    stages = cfg.get("stages", ["fixed", "gap", "scaling"])
     t0 = time.perf_counter()
 
     def log(msg):
@@ -397,22 +422,31 @@ def run(cfg: dict, workers: int = 6) -> dict:
         def go(fn, args):
             return list(pool.map(fn, *zip(*args)))
 
-        go(job_prepare, [(cfg, tm, cfg["scaling"]["seed"], n) for n in reversed(cfg["scaling"]["n"])]
-           + [(cfg, m, s, None) for m in reversed(meshes) for s in seeds]
-           + [(cfg, tm, s, None) for s in cfg["tuning"]["seeds"]])
+        prep = [(cfg, m, s, None) for m in reversed(meshes) for s in seeds]
+        if "scaling" in stages:
+            prep = [(cfg, tm, cfg["scaling"]["seed"], n) for n in reversed(cfg["scaling"]["n"])] + prep
+        if "chosen" not in cfg:
+            prep += [(cfg, tm, s, None) for s in cfg["tuning"]["seeds"]]
+        go(job_prepare, prep)
         log("instances ready")
-        chosen, tuning = tune(cfg, pool)
-        log(f"R1 done: {chosen}")
+        chosen, tuning = (dict(cfg["chosen"], lkh=cfg.get("lkh")), []) if "chosen" in cfg else tune(cfg, pool)
+        log(f"parameters: {chosen}")
         main_rows = sum(go(job_main, [(cfg, m, s, chosen) for m in meshes for s in seeds]), [])
         log("R2 done")
-        fixed = sum(go(job_fixed, [(cfg, m, s, chosen) for m in meshes for s in range(cfg["solver_seeds"])]), [])
-        log("R3 done")
-        gap = sum(go(job_gap, [(cfg, m, s, chosen) for m in meshes for s in seeds]), [])
-        log("R4 done")
-    scale = scaling(cfg, chosen)
-    log("R5 done")
-    tests = paired_tests(main_rows, "length", names, PAIRS) + paired_tests(main_rows, "viewpoints", names, PAIRS)
-    tests += fixed_tests(fixed, main_rows, names, chosen["aco"]["n_iter"])
+        fixed = gap = scale = []
+        if "fixed" in stages:
+            fixed = sum(go(job_fixed, [(cfg, m, s, chosen) for m in meshes for s in range(cfg["solver_seeds"])]), [])
+            log("R3 done")
+        if "gap" in stages:
+            gap = sum(go(job_gap, [(cfg, m, s, chosen) for m in meshes for s in seeds]), [])
+            log("R4 done")
+    if "scaling" in stages:
+        scale = scaling(cfg, chosen)
+        log("R5 done")
+    pairs = [p for p in PAIRS if len(active(list(p), chosen)) == 2]
+    tests = paired_tests(main_rows, "length", names, pairs) + paired_tests(main_rows, "viewpoints", names, pairs)
+    if fixed:
+        tests += fixed_tests(fixed, main_rows, names, chosen, cfg["similar_time_iters"])
     (out / "plans_seed0.json").write_text(json.dumps(
         {me: {r["method"]: r["plan"] for r in main_rows if (r["mesh"], r["seed"]) == (me, 0)} for me in names}))
     (out / "chosen.json").write_text(json.dumps(chosen, indent=2))
@@ -421,6 +455,8 @@ def run(cfg: dict, workers: int = 6) -> dict:
                                               "config": cfg}, indent=2))
     for name, rows in (("tuning", tuning), ("main", main_rows), ("fixed", fixed), ("gap", gap), ("scaling", scale),
                        ("tests", tests)):
+        if not rows:
+            continue
         write_csv(out / f"{name}.csv", [{k: v for k, v in r.items() if k != "plan"} for r in rows])
     report(cfg, chosen, tuning, main_rows, fixed, gap, scale, tests, out, figs)
     log(f"wrote {out}/summary.md")
