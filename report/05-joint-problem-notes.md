@@ -298,7 +298,9 @@ Bảng 5. Kiểm định độ dài tour, n = 30 cặp mỗi dòng. Giá trị �
 ![Phân bố độ dài tour của sáu phương pháp](figures/tv5/real_compare_box.png)
 Hình 2. Phân bố độ dài tour trên 30 seed ứng viên của ba mesh báo cáo.
 
-ACO cho tour ngắn hơn ilp_restart ở cả 90 instance, với mức giảm trung vị 7,6% trên solarPlant, 4,3% trên BigBen và 4,1% trên mbs_3k. Để đổi lấy tour ngắn hơn, ACO dùng nhiều hơn cover nhỏ nhất 1 đến 2 viewpoint theo trung vị hiệu ghép cặp. ACO cũng ngắn hơn aco_nophero ở cả 90 instance, nên phần lợi này không chỉ đến từ việc lấy mẫu nhiều lời giải. Khi bỏ pheromone, lợi thế trước ilp_restart giảm mạnh: vẫn có ý nghĩa trên solarPlant và mbs_3k, nhưng không còn trên BigBen (p = 0,099).
+**Phạm vi: các kết quả dưới đây chỉ đúng cho 150 ứng viên mỗi mesh.** Khi review PR #21, TV1 chạy thử ở mật độ 0,2 ứng viên/m² của `configs/pipeline.yaml` và thấy lợi thế của ACO nhỏ hơn trên BigBen và mbs_3k, còn số viewpoint tăng nhiều hơn. Nghiên cứu ở mật độ này, có thêm ILP + LKH, đang chạy và sẽ được bổ sung.
+
+Với 150 ứng viên, ACO cho tour ngắn hơn ilp_restart ở cả 90 instance, với mức giảm trung vị 7,6% trên solarPlant, 4,3% trên BigBen và 4,1% trên mbs_3k. Để đổi lấy tour ngắn hơn, ACO dùng nhiều hơn cover nhỏ nhất 1 đến 2 viewpoint theo trung vị hiệu ghép cặp. ACO cũng ngắn hơn aco_nophero ở cả 90 instance, nên phần lợi này không chỉ đến từ việc lấy mẫu nhiều lời giải. Khi bỏ pheromone, lợi thế trước ilp_restart giảm mạnh: vẫn có ý nghĩa trên solarPlant và mbs_3k, nhưng không còn trên BigBen (p = 0,099).
 
 Distance-aware greedy cho kết quả yếu hơn. Nó ngắn hơn greedy2p trên cả ba mesh, nhưng so với ilp2opt thì chỉ thắng rõ trên solarPlant. Trên BigBen, nó dài hơn ilp2opt một cách có ý nghĩa thống kê (trung vị 2,0%, thua 21/30 instance), còn trên mbs_3k không có bằng chứng về khác biệt (p = 0,777). Ưu điểm của nó là thời gian: trung vị không quá 0,03 s trên cả ba mesh.
 
@@ -422,7 +424,7 @@ Bảng 10. Các animation và lệnh sinh.
 | :---- | :---- | :---- | :---- |
 | Góc tường | Hai pha và gộp trên instance góc tường | `python -m viz` | `results/tv5/viz/corner.gif` |
 | Mesh thật | `ilp2opt`, `dagreedy` và `aco` trên solarPlant, seed ứng viên 0 | `python -m extensions.real_study --animate solarPlant` | `results/tv5_real/solarPlant_joint.gif` |
-| Pipeline của nhóm | Bốn pipeline hai pha trên BigBen | `make demo-viz` | `results/pipeline_demo/viz/big_ben.gif` |
+| Pipeline của nhóm | Bốn pipeline hai pha trên BigBen | `make demo-viz` | `results/pipeline_demo/viz/BigBen.gif` |
 
 Animation mesh thật phát lại đúng các lời giải mà thực nghiệm ở phần trước đã lưu trong `plans_seed0.json`, nên cần chạy nghiên cứu trước. Đường bay vòng qua công trình được dựng lại bằng A* và string pulling (`viz/pipeline_demo.py`); vì ma trận D dùng Dijkstra, đường được vẽ có thể dài hơi khác giá trị trong D.
 
