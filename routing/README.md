@@ -16,6 +16,9 @@ D = distance_matrix(points, voxels)                 # (k, k), symmetric, metric-
 | `metric.py` | Floyd-Warshall metric closure, triangle inequality check |
 | `distance.py` | The distance matrix, and the cache file `data/cache/D_<mesh>_<seed>.npy` |
 
+`leg_polylines(points, voxels, D, tour)` rebuilds the flown path of a closed tour: one polyline per leg, of length
+`D[a, b]`, including the chains that the metric closure introduced.
+
 How a distance is computed: a pair in direct line of sight gets the Euclidean distance. Any other pair gets a grid
 path shortened by string pulling. Those lengths are heuristic and can break the triangle inequality, so the matrix
 always goes through the metric closure. Each closed entry represents a chain of legs in the voxel model.
