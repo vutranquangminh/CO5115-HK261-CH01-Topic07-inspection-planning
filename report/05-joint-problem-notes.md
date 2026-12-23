@@ -1,6 +1,6 @@
 # Lý thuyết tách pha và phần mở rộng
 
-TV5: Tiến Trần (Alan). Mã nguồn: extensions/ và viz/. Trạng thái: đã viết bản nháp đầy đủ, có kết quả trên mesh thật; chờ TV5 kiểm tra lại.
+TV5: Tiến Trần (Alan). Mã nguồn: extensions/ và viz/. Trạng thái: đã viết bản nháp đầy đủ, có kết quả trên mesh thật; có thêm ILP + LKH và mật độ ứng viên của pipeline chung; chờ TV5 kiểm tra lại.
 
 ## Bài toán gộp và TSPN
 
@@ -222,23 +222,24 @@ Thực nghiệm so sánh các phương pháp gộp với pipeline hai pha trên 
 
 * Mesh chỉnh tham số: hoa_hakanaia (225 tam giác), seed ứng viên 100–109.
 * Mesh báo cáo: solarPlant (278 tam giác), BigBen (526) và mbs_3k (2.499), seed ứng viên 0–29. Hai tập mesh và hai tập seed đều rời nhau.
-* Ứng viên: 150 viewpoint mỗi instance, kiểu normal. Camera có FOV 90° × 60°, khoảng cách 1–12 m, góc tới tối đa 60°.
+* Ứng viên: 150 viewpoint mỗi instance, kiểu normal; phần "Mật độ ứng viên của pipeline chung" lặp lại phép so sánh với 0,2 ứng viên/m². Camera có FOV 90° × 60°, khoảng cách 1–12 m, góc tới tối đa 60°.
 * Khoảng cách: lưới voxel 2 m, inflate 0,4 m, có mặt đất; Dijkstra kèm làm trơn đường và metric closure. Đây là khoảng cách trên mô hình lưới, chưa phải đường bay đã kiểm tra an toàn liên tục.
 
-Camera, voxel và các tệp mesh giống `configs/pipeline.yaml` của nhóm. Khác biệt là số ứng viên: phần này cố định 150, còn pipeline chung tăng số ứng viên theo diện tích bề mặt, nên độ dài tour ở hai phần không so trực tiếp được.
+Camera, voxel và các tệp mesh giống `configs/pipeline.yaml` của nhóm. Khác biệt là số ứng viên: nghiên cứu chính cố định 150, còn pipeline chung tăng số ứng viên theo diện tích bề mặt, nên độ dài tour ở hai mức không so trực tiếp được.
 
-Sáu phương pháp được so sánh:
+Bảy phương pháp được so sánh:
 
 * greedy2p: greedy set cover (λ = 0), thứ tự theo phép chèn rẻ nhất, rồi 2-opt.
 * ilp2opt: ILP cho cover nhỏ nhất, rồi nearest neighbour và 2-opt.
+* ilp_lkh: cùng cover của ILP, rồi LKH với 10 lần chạy. LKH là heuristic, không chứng nhận tour tối ưu.
 * ilp_restart: cùng cover của ILP, rồi 1.000 lần khởi tạo ngẫu nhiên kèm 2-opt, giữ tour ngắn nhất.
 * dagreedy: distance-aware greedy với λ = 1, rồi 2-opt.
 * aco: ACO cho bài toán gộp với tham số ở bảng 3.
 * aco_nophero: như aco nhưng α = 0, dùng để tách riêng tác dụng của pheromone.
 
-Về ngân sách, ilp_restart, aco và aco_nophero cùng được 1.000 lần đánh giá, mỗi lần là một lời giải đã qua 2-opt. Chi phí một lần đánh giá không bằng nhau, vì ACO còn phải dựng tập phủ, nên ACO tốn nhiều thời gian hơn. Ba phương pháp tất định (greedy2p, ilp2opt, dagreedy) chỉ chạy một lần và dùng ít thời gian hơn nhiều; so sánh ACO với chúng không phải so sánh cùng ngân sách. Kết luận về lợi ích của việc gộp vì vậy dựa trên cặp aco và ilp_restart.
+Về ngân sách, ilp_restart, aco và aco_nophero cùng được 1.000 lần đánh giá, mỗi lần là một lời giải đã qua 2-opt. Chi phí một lần đánh giá không bằng nhau, vì ACO còn phải dựng tập phủ, nên ACO tốn nhiều thời gian hơn. Bốn phương pháp còn lại (greedy2p, ilp2opt, ilp_lkh, dagreedy) chỉ chạy một lần với một seed cố định và dùng ít thời gian hơn nhiều; so sánh ACO với chúng không phải so sánh cùng ngân sách. So sánh cùng ngân sách là cặp aco và ilp_restart; cặp aco và ilp_lkh cho biết ACO có thắng một TSP solver mạnh trên cùng cover hay không.
 
-Thời gian được đo khi sáu tiến trình chạy song song trên Apple M2 (8 nhân, 16 GB RAM), Python 3.14.3, NumPy 2.5.5, SciPy 1.18.1, nên chỉ có giá trị tham khảo. Thời gian và bộ nhớ trong các bảng lấy từ lần chạy ngày 22/12/2026 (commit ebafa4f cộng script nghiên cứu khi đó chưa commit). Lần chạy lại từ commit sạch be87bac cho đúng cùng độ dài tour, số viewpoint, bộ đếm và kiểm định; chỉ thời gian và bộ nhớ có thể khác. Lệnh chạy: `python -m extensions.real_study --config configs/tv5_real_study.json --workers 6`.
+Thời gian được đo khi sáu tiến trình chạy song song trên Apple M2 (8 nhân, 16 GB RAM), Python 3.14.3, NumPy 2.5.5, SciPy 1.18.1, nên chỉ có giá trị tham khảo. Thời gian và bộ nhớ trong các bảng lấy từ lần chạy ngày 22/12/2026 (commit ebafa4f cộng script nghiên cứu khi đó chưa commit). Lần chạy ngày 23/12/2026 từ commit 11adb00 thêm ilp_lkh và cho đúng cùng độ dài tour, số viewpoint và bộ đếm của sáu phương pháp cũ. Máy khi đó chịu tải nặng từ chương trình khác, nên chỉ thời gian của ilp_lkh (dấu *) lấy từ lần chạy này và có thể cao hơn thực tế. Lệnh chạy: `python -m extensions.real_study --config configs/tv5_real_study.json --workers 6`.
 
 ### So sánh trên 30 tập ứng viên
 
@@ -248,18 +249,21 @@ Bảng 4. Trung vị [Q1; Q3] trên 30 seed ứng viên. Coverage tính trên t�
 | :---- | :---- | ----: | ----: | ----: | ----: |
 | solarPlant | greedy2p | 395,9 [382,8; 404,3] | 41,0 [39,2; 41,8] | 92,1 [91,4; 93,4] | 0,010 [0,008; 0,010] |
 | solarPlant | ilp2opt | 378,9 [371,8; 395,3] | 38,0 [36,0; 39,0] | 92,4 [91,4; 93,4] | 0,100 [0,076; 0,213] |
+| solarPlant | ilp_lkh | 372,3 [357,7; 380,6] | 38,0 [36,0; 39,0] | 92,4 [91,4; 93,4] | 0,22 [0,13; 0,34] * |
 | solarPlant | dagreedy | 366,7 [356,4; 378,2] | 41,0 [39,0; 41,0] | 92,1 [91,4; 93,2] | 0,010 [0,008; 0,010] |
 | solarPlant | ilp_restart | 372,3 [357,7; 380,6] | 38,0 [36,0; 39,0] | 92,4 [91,4; 93,4] | 3,5 [3,2; 3,9] |
 | solarPlant | aco | 337,8 [331,0; 347,7] | 41,0 [39,0; 41,8] | 92,1 [91,1; 93,2] | 9,4 [8,8; 10,2] |
 | solarPlant | aco_nophero | 362,1 [355,8; 372,1] | 42,0 [40,0; 43,0] | 92,1 [91,1; 93,2] | 12,3 [10,9; 13,1] |
 | BigBen | greedy2p | 649,4 [638,6; 670,9] | 75,0 [73,0; 77,0] | 72,3 [71,2; 72,8] | 0,017 [0,017; 0,021] |
 | BigBen | ilp2opt | 629,4 [614,4; 639,7] | 73,0 [71,2; 75,0] | 72,2 [71,2; 72,9] | 0,063 [0,046; 0,181] |
+| BigBen | ilp_lkh | 595,4 [577,9; 604,4] | 73,0 [71,2; 75,0] | 72,2 [71,2; 72,9] | 0,33 [0,14; 0,52] * |
 | BigBen | dagreedy | 639,6 [623,0; 659,6] | 75,0 [74,0; 77,0] | 72,3 [71,2; 72,9] | 0,020 [0,019; 0,021] |
 | BigBen | ilp_restart | 607,0 [591,8; 616,1] | 73,0 [71,2; 75,0] | 72,2 [71,2; 72,9] | 8,2 [7,9; 8,7] |
 | BigBen | aco | 582,1 [568,8; 595,3] | 75,0 [73,0; 77,0] | 72,2 [71,1; 72,9] | 20,4 [18,9; 21,3] |
 | BigBen | aco_nophero | 611,2 [594,1; 623,3] | 76,0 [74,2; 78,8] | 72,2 [71,1; 72,8] | 22,7 [21,9; 24,4] |
 | mbs_3k | greedy2p | 808,5 [775,3; 853,7] | 83,0 [80,2; 86,5] | 50,3 [49,0; 50,8] | 0,024 [0,021; 0,025] |
 | mbs_3k | ilp2opt | 791,2 [765,5; 829,3] | 82,0 [80,0; 85,5] | 50,2 [49,0; 50,7] | 0,241 [0,176; 0,348] |
+| mbs_3k | ilp_lkh | 760,1 [726,4; 797,5] | 82,0 [80,0; 85,5] | 50,2 [49,0; 50,7] | 0,55 [0,47; 0,85] * |
 | mbs_3k | dagreedy | 795,8 [768,9; 829,3] | 83,0 [81,0; 87,5] | 50,2 [49,1; 50,8] | 0,024 [0,022; 0,028] |
 | mbs_3k | ilp_restart | 766,5 [732,5; 811,0] | 82,0 [80,0; 85,5] | 50,2 [49,0; 50,7] | 10,3 [9,9; 10,7] |
 | mbs_3k | aco | 733,4 [708,4; 761,0] | 84,0 [81,0; 87,2] | 50,2 [49,0; 50,7] | 21,9 [21,0; 22,9] |
@@ -267,42 +271,48 @@ Bảng 4. Trung vị [Q1; Q3] trên 30 seed ứng viên. Coverage tính trên t�
 
 ILP chứng nhận tối ưu ở cả 90 instance, và mọi lời giải đều đạt ràng buộc phủ. Coverage toàn mesh thấp trên BigBen và mbs_3k là do tập ứng viên: trung vị diện tích thấy được chỉ là 76,0% và 52,8% diện tích mesh, so với 96,8% trên solarPlant.
 
-Kiểm định dùng Wilcoxon signed-rank hai phía (Wilcoxon, 1945), ghép cặp theo seed ứng viên, với hiệu chỉnh Holm (1979) trên cả 21 phép so sánh độ dài. Effect size là rank-biserial cho mẫu ghép cặp; −1 nghĩa là a ngắn hơn ở mọi cặp khác nhau.
+Kiểm định dùng Wilcoxon signed-rank hai phía (Wilcoxon, 1945), ghép cặp theo seed ứng viên, với hiệu chỉnh Holm (1979) trên cả 27 phép so sánh độ dài. Effect size là rank-biserial cho mẫu ghép cặp; −1 nghĩa là a ngắn hơn ở mọi cặp khác nhau.
 
 Bảng 5. Kiểm định độ dài tour, n = 30 cặp mỗi dòng. Giá trị âm nghĩa là a ngắn hơn b.
 
 | Mesh | So sánh (a so với b) | Trung vị a − b (m) | Chênh lệch tương đối (%) | Thắng/thua | Effect size | p (Holm) |
 | :---- | :---- | ----: | ----: | ----: | ----: | ----: |
-| solarPlant | dagreedy so với greedy2p | −25,88 | −6,6 [−8,8; −3,9] | 29/1 | −1,00 | 3,91 · 10⁻⁸ |
-| solarPlant | dagreedy so với ilp2opt | −16,72 | −4,4 [−7,3; −1,3] | 26/4 | −0,86 | 4,12 · 10⁻⁵ |
-| solarPlant | aco so với ilp2opt | −43,21 | −11,0 [−14,2; −9,3] | 30/0 | −1,00 | 3,91 · 10⁻⁸ |
-| solarPlant | aco so với ilp_restart | −28,67 | −7,6 [−11,5; −5,8] | 30/0 | −1,00 | 3,91 · 10⁻⁸ |
-| solarPlant | aco so với dagreedy | −28,64 | −7,7 [−9,8; −5,0] | 30/0 | −1,00 | 3,91 · 10⁻⁸ |
-| solarPlant | aco so với aco_nophero | −23,60 | −6,4 [−7,6; −5,3] | 30/0 | −1,00 | 3,91 · 10⁻⁸ |
-| solarPlant | aco_nophero so với ilp_restart | −6,65 | −1,8 [−3,9; 0,2] | 21/9 | −0,54 | 0,024 |
+| solarPlant | dagreedy so với greedy2p | −25,88 | −6,6 [−8,8; −3,9] | 29/1 | −1,00 | 5,03 · 10⁻⁸ |
+| solarPlant | dagreedy so với ilp2opt | −16,72 | −4,4 [−7,3; −1,3] | 26/4 | −0,86 | 4,63 · 10⁻⁵ |
+| solarPlant | dagreedy so với ilp_lkh | 0,18 | 0,0 [−3,2; 1,7] | 14/16 | −0,15 | 0,980 |
+| solarPlant | aco so với ilp2opt | −43,21 | −11,0 [−14,2; −9,3] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| solarPlant | aco so với ilp_lkh | −28,38 | −7,6 [−11,4; −5,8] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| solarPlant | aco so với ilp_restart | −28,67 | −7,6 [−11,5; −5,8] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| solarPlant | aco so với dagreedy | −28,64 | −7,7 [−9,8; −5,0] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| solarPlant | aco so với aco_nophero | −23,60 | −6,4 [−7,6; −5,3] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| solarPlant | aco_nophero so với ilp_restart | −6,65 | −1,8 [−3,9; 0,2] | 21/9 | −0,54 | 0,033 |
 | BigBen | dagreedy so với greedy2p | −14,05 | −2,2 [−3,8; −0,5] | 23/7 | −0,69 | 0,003 |
-| BigBen | dagreedy so với ilp2opt | 11,82 | 2,0 [−0,1; 4,5] | 9/21 | 0,73 | 0,001 |
-| BigBen | aco so với ilp2opt | −45,46 | −7,4 [−8,8; −5,3] | 30/0 | −1,00 | 3,91 · 10⁻⁸ |
-| BigBen | aco so với ilp_restart | −25,10 | −4,3 [−4,9; −2,8] | 30/0 | −1,00 | 3,91 · 10⁻⁸ |
-| BigBen | aco so với dagreedy | −57,44 | −8,4 [−11,3; −7,3] | 30/0 | −1,00 | 3,91 · 10⁻⁸ |
-| BigBen | aco so với aco_nophero | −27,79 | −4,5 [−5,5; −3,6] | 30/0 | −1,00 | 3,91 · 10⁻⁸ |
-| BigBen | aco_nophero so với ilp_restart | 6,24 | 1,1 [−0,6; 1,9] | 10/20 | 0,41 | 0,099 |
-| mbs_3k | dagreedy so với greedy2p | −13,98 | −1,8 [−3,6; −0,5] | 23/7 | −0,74 | 0,001 |
-| mbs_3k | dagreedy so với ilp2opt | −7,60 | −1,0 [−3,3; 2,7] | 16/14 | −0,06 | 0,777 |
-| mbs_3k | aco so với ilp2opt | −64,99 | −8,2 [−10,2; −5,8] | 30/0 | −1,00 | 3,91 · 10⁻⁸ |
-| mbs_3k | aco so với ilp_restart | −32,62 | −4,1 [−5,4; −3,5] | 30/0 | −1,00 | 3,91 · 10⁻⁸ |
-| mbs_3k | aco so với dagreedy | −60,89 | −7,7 [−8,9; −6,6] | 30/0 | −1,00 | 3,91 · 10⁻⁸ |
-| mbs_3k | aco so với aco_nophero | −26,30 | −3,4 [−4,1; −2,7] | 30/0 | −1,00 | 3,91 · 10⁻⁸ |
-| mbs_3k | aco_nophero so với ilp_restart | −8,62 | −1,2 [−1,8; 0,1] | 22/8 | −0,61 | 0,011 |
+| BigBen | dagreedy so với ilp2opt | 11,82 | 2,0 [−0,1; 4,5] | 9/21 | 0,73 | 0,002 |
+| BigBen | dagreedy so với ilp_lkh | 45,97 | 8,1 [5,9; 9,5] | 0/30 | 1,00 | 5,03 · 10⁻⁸ |
+| BigBen | aco so với ilp2opt | −45,46 | −7,4 [−8,8; −5,3] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| BigBen | aco so với ilp_lkh | −12,31 | −2,0 [−3,3; −1,1] | 27/3 | −0,91 | 9,98 · 10⁻⁶ |
+| BigBen | aco so với ilp_restart | −25,10 | −4,3 [−4,9; −2,8] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| BigBen | aco so với dagreedy | −57,44 | −8,4 [−11,3; −7,3] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| BigBen | aco so với aco_nophero | −27,79 | −4,5 [−5,5; −3,6] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| BigBen | aco_nophero so với ilp_restart | 6,24 | 1,1 [−0,6; 1,9] | 10/20 | 0,41 | 0,149 |
+| mbs_3k | dagreedy so với greedy2p | −13,98 | −1,8 [−3,6; −0,5] | 23/7 | −0,74 | 0,002 |
+| mbs_3k | dagreedy so với ilp2opt | −7,60 | −1,0 [−3,3; 2,7] | 16/14 | −0,06 | 0,980 |
+| mbs_3k | dagreedy so với ilp_lkh | 34,87 | 4,5 [3,0; 6,6] | 1/29 | 0,98 | 1,43 · 10⁻⁷ |
+| mbs_3k | aco so với ilp2opt | −64,99 | −8,2 [−10,2; −5,8] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| mbs_3k | aco so với ilp_lkh | −24,96 | −3,3 [−3,9; −2,6] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| mbs_3k | aco so với ilp_restart | −32,62 | −4,1 [−5,4; −3,5] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| mbs_3k | aco so với dagreedy | −60,89 | −7,7 [−8,9; −6,6] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| mbs_3k | aco so với aco_nophero | −26,30 | −3,4 [−4,1; −2,7] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| mbs_3k | aco_nophero so với ilp_restart | −8,62 | −1,2 [−1,8; 0,1] | 22/8 | −0,61 | 0,014 |
 
-![Phân bố độ dài tour của sáu phương pháp](figures/tv5/real_compare_box.png)
+![Phân bố độ dài tour của bảy phương pháp](figures/tv5/real_compare_box.png)
 Hình 2. Phân bố độ dài tour trên 30 seed ứng viên của ba mesh báo cáo.
 
-**Phạm vi: các kết quả dưới đây chỉ đúng cho 150 ứng viên mỗi mesh.** Khi review PR #21, TV1 chạy thử ở mật độ 0,2 ứng viên/m² của `configs/pipeline.yaml` và thấy lợi thế của ACO nhỏ hơn trên BigBen và mbs_3k, còn số viewpoint tăng nhiều hơn. Nghiên cứu ở mật độ này, có thêm ILP + LKH, đang chạy và sẽ được bổ sung.
+Với 150 ứng viên, ACO cho tour ngắn hơn ilp_restart ở cả 90 instance, với mức giảm trung vị 7,6% trên solarPlant, 4,3% trên BigBen và 4,1% trên mbs_3k. Để đổi lấy tour ngắn hơn, ACO dùng nhiều hơn cover nhỏ nhất 1 đến 2 viewpoint theo trung vị hiệu ghép cặp. ACO cũng ngắn hơn aco_nophero ở cả 90 instance, nên phần lợi này không chỉ đến từ việc lấy mẫu nhiều lời giải. Khi bỏ pheromone, lợi thế trước ilp_restart giảm mạnh: vẫn có ý nghĩa trên solarPlant và mbs_3k, nhưng không còn trên BigBen (p = 0,149).
 
-Với 150 ứng viên, ACO cho tour ngắn hơn ilp_restart ở cả 90 instance, với mức giảm trung vị 7,6% trên solarPlant, 4,3% trên BigBen và 4,1% trên mbs_3k. Để đổi lấy tour ngắn hơn, ACO dùng nhiều hơn cover nhỏ nhất 1 đến 2 viewpoint theo trung vị hiệu ghép cặp. ACO cũng ngắn hơn aco_nophero ở cả 90 instance, nên phần lợi này không chỉ đến từ việc lấy mẫu nhiều lời giải. Khi bỏ pheromone, lợi thế trước ilp_restart giảm mạnh: vẫn có ý nghĩa trên solarPlant và mbs_3k, nhưng không còn trên BigBen (p = 0,099).
+LKH là đối thủ mạnh hơn. So với ilp_lkh, ACO ngắn hơn ở 30/30 instance trên solarPlant (trung vị 7,6%), 27/30 trên BigBen (2,0%) và 30/30 trên mbs_3k (3,3%), cả ba đều có ý nghĩa thống kê. Trên BigBen, khoảng một nửa lợi thế của ACO trước ilp_restart biến mất khi thay 2-opt bằng LKH. Các kết quả này chỉ đúng cho 150 ứng viên; ở mật độ cao hơn, kết luận trên mbs_3k đảo chiều (bảng 9 và 10).
 
-Distance-aware greedy cho kết quả yếu hơn. Nó ngắn hơn greedy2p trên cả ba mesh, nhưng so với ilp2opt thì chỉ thắng rõ trên solarPlant. Trên BigBen, nó dài hơn ilp2opt một cách có ý nghĩa thống kê (trung vị 2,0%, thua 21/30 instance), còn trên mbs_3k không có bằng chứng về khác biệt (p = 0,777). Ưu điểm của nó là thời gian: trung vị không quá 0,03 s trên cả ba mesh.
+Distance-aware greedy cho kết quả yếu hơn. Nó ngắn hơn greedy2p trên cả ba mesh, nhưng so với ilp2opt thì chỉ thắng rõ trên solarPlant. Trên BigBen, nó dài hơn ilp2opt một cách có ý nghĩa thống kê (trung vị 2,0%, thua 21/30 instance), còn trên mbs_3k không có bằng chứng về khác biệt (p = 0,980). So với ilp_lkh, nó không khác biệt rõ trên solarPlant và dài hơn trên BigBen và mbs_3k. Ưu điểm của nó là thời gian: trung vị không quá 0,03 s trên cả ba mesh.
 
 ### Instance cố định và hội tụ
 
@@ -310,13 +320,13 @@ Distance-aware greedy cho kết quả yếu hơn. Nó ngắn hơn greedy2p trên
 
 Bảng 6. Độ dài tour, trung vị [Q1; Q3] trên 30 seed thuật toán, và thời gian trung vị. Tiêu đề cột ghi số lần đánh giá.
 
-| Mesh | ilp_restart, 1.000 lần | aco, 400 lần | aco, 1.000 lần | aco_nophero, 1.000 lần |
-| :---- | ----: | ----: | ----: | ----: |
-| solarPlant | 355,8 [355,8; 355,8] m; 4,1 s | 343,8 [340,7; 345,6] m; 4,1 s | 336,6 [334,4; 339,1] m; 10,2 s | 358,9 [356,6; 360,8] m; 13,4 s |
-| BigBen | 621,1 [619,2; 625,8] m; 5,9 s | 601,4 [596,9; 603,9] m; 6,1 s | 583,4 [580,2; 586,8] m; 14,5 s | 617,7 [613,8; 620,1] m; 16,0 s |
-| mbs_3k | 725,7 [725,0; 725,8] m; 6,8 s | 715,4 [712,4; 717,2] m; 6,2 s | 709,8 [705,6; 712,7] m; 13,5 s | 734,2 [730,9; 735,7] m; 16,6 s |
+| Mesh | ilp_lkh (m) | ilp_restart, 1.000 lần | aco, 400 lần | aco, 1.000 lần | aco_nophero, 1.000 lần |
+| :---- | ----: | ----: | ----: | ----: | ----: |
+| solarPlant | 355,8 | 355,8 [355,8; 355,8] m; 4,1 s | 343,8 [340,7; 345,6] m; 4,1 s | 336,6 [334,4; 339,1] m; 10,2 s | 358,9 [356,6; 360,8] m; 13,4 s |
+| BigBen | 609,5 | 621,1 [619,2; 625,8] m; 5,9 s | 601,4 [596,9; 603,9] m; 6,1 s | 583,4 [580,2; 586,8] m; 14,5 s | 617,7 [613,8; 620,1] m; 16,0 s |
+| mbs_3k | 723,3 | 725,7 [725,0; 725,8] m; 6,8 s | 715,4 [712,4; 717,2] m; 6,2 s | 709,8 [705,6; 712,7] m; 13,5 s | 734,2 [730,9; 735,7] m; 16,6 s |
 
-Với cùng 1.000 lần đánh giá, ACO ngắn hơn ilp_restart và aco_nophero trên cả ba mesh (Mann-Whitney hai phía, hiệu chỉnh Holm trên 12 phép so sánh, p ≤ 3,23 · 10⁻¹⁰). Với 400 lần đánh giá, thời gian trung vị của ACO xấp xỉ ilp_restart, và trung vị độ dài của ACO vẫn thấp hơn trên cả ba mesh; mốc này chỉ được so bằng trung vị, không kèm kiểm định. Với 200 lần đánh giá, trung vị của ACO còn dài hơn ilp_restart trên solarPlant và mbs_3k; với 100 lần thì dài hơn trên cả ba mesh.
+Với cùng 1.000 lần đánh giá, ACO ngắn hơn ilp_restart và aco_nophero trên cả ba mesh (Mann-Whitney hai phía, hiệu chỉnh Holm trên 18 phép so sánh, p ≤ 4,69 · 10⁻¹⁰). Với 400 lần đánh giá, thời gian trung vị của ACO xấp xỉ ilp_restart, và ACO vẫn ngắn hơn trên cả ba mesh: 12,0 m trên solarPlant, 19,7 m trên BigBen và 10,3 m trên mbs_3k (cùng kiểm định, p ≤ 2,80 · 10⁻⁹). ACO với 1.000 lần đánh giá cũng ngắn hơn ilp_lkh trên cả ba mesh ở instance này (Wilcoxon một mẫu, p = 1,68 · 10⁻⁸). Với 200 lần đánh giá, trung vị của ACO còn dài hơn ilp_restart trên solarPlant và mbs_3k; với 100 lần thì dài hơn trên cả ba mesh.
 
 ![Đường hội tụ của ACO](figures/tv5/real_convergence.png)
 Hình 3. Độ dài tốt nhất theo số lời giải đã đánh giá, trung vị và IQR trên 30 seed thuật toán. Đường đứt là kết quả cuối của ilp_restart. Trục hoành dùng thang log.
@@ -332,6 +342,7 @@ Bảng 7. Gap so với tối ưu của bài toán gộp, trung vị [Q1; Q3] tr�
 | solarPlant | exact2p | 0,00 [0,00; 2,27] | 20,23 | 20/30 |
 | solarPlant | greedy2p | 9,46 [6,32; 19,56] | 33,29 | 1/30 |
 | solarPlant | ilp2opt | 9,03 [5,57; 18,11] | 33,77 | 3/30 |
+| solarPlant | ilp_lkh | 8,15 [4,18; 16,61] | 32,38 | 4/30 |
 | solarPlant | dagreedy | 5,69 [1,07; 7,54] | 12,34 | 5/30 |
 | solarPlant | ilp_restart | 8,15 [4,18; 16,61] | 32,38 | 4/30 |
 | solarPlant | aco | 0,00 [0,00; 0,00] | 6,61 | 27/30 |
@@ -339,6 +350,7 @@ Bảng 7. Gap so với tối ưu của bài toán gộp, trung vị [Q1; Q3] tr�
 | BigBen | exact2p | 0,57 [0,00; 3,59] | 11,47 | 13/30 |
 | BigBen | greedy2p | 7,39 [3,86; 10,08] | 14,37 | 3/30 |
 | BigBen | ilp2opt | 7,39 [4,06; 10,02] | 17,70 | 3/30 |
+| BigBen | ilp_lkh | 6,52 [3,76; 8,97] | 14,37 | 3/30 |
 | BigBen | dagreedy | 3,69 [0,29; 7,77] | 16,06 | 8/30 |
 | BigBen | ilp_restart | 6,52 [3,76; 8,97] | 14,37 | 3/30 |
 | BigBen | aco | 0,00 [0,00; 0,49] | 4,30 | 21/30 |
@@ -346,6 +358,7 @@ Bảng 7. Gap so với tối ưu của bài toán gộp, trung vị [Q1; Q3] tr�
 | mbs_3k | exact2p | 0,67 [0,00; 5,95] | 28,31 | 12/30 |
 | mbs_3k | greedy2p | 7,67 [2,51; 12,12] | 28,56 | 3/30 |
 | mbs_3k | ilp2opt | 8,83 [2,19; 13,96] | 36,96 | 3/30 |
+| mbs_3k | ilp_lkh | 7,13 [2,19; 13,27] | 28,31 | 3/30 |
 | mbs_3k | dagreedy | 3,43 [0,84; 9,25] | 31,00 | 6/30 |
 | mbs_3k | ilp_restart | 7,13 [2,19; 13,27] | 28,31 | 3/30 |
 | mbs_3k | aco | 0,00 [0,00; 0,14] | 5,18 | 22/30 |
@@ -375,13 +388,89 @@ Hình 4. Thời gian chạy theo số ứng viên m, hai trục log.
 
 Bộ đếm insertion_evals bằng đúng m · k(k − 1)/2 ở cả năm kích thước, khớp số hạng O(m · k²); độ dốc log-log theo m là 0,78 thay vì 1 vì số viewpoint k giảm từ 17 xuống 13. Bộ đếm gain_updates có độ dốc 1,04, khớp số hạng O(nnz). Bộ nhớ đỉnh của ACO có độ dốc 1,77, đang tiến gần bậc hai của ma trận pheromone. Ngược lại, thời gian gần như không đổi (độ dốc 0,03 và 0,05): các phép tính trên m phần tử được NumPy thực hiện theo mảng, nên ở m ≤ 800 thời gian có lẽ do chi phí cố định của mỗi bước quyết định. Phép đo thời gian này không xác nhận bậc tiệm cận; các bộ đếm mới làm điều đó.
 
+### Mật độ ứng viên của pipeline chung
+
+Phần này lặp lại phép so sánh trên 30 seed với mật độ 0,2 ứng viên/m² của `configs/pipeline.yaml`: 225 ứng viên trên solarPlant, 844 trên BigBen và 1.758 trên mbs_3k. Tham số, ngân sách và kiểm định giữ nguyên. Trung vị diện tích thấy được tăng lên 98,9%, 99,6% và 94,2% diện tích mesh, nên đây là các bài toán gần với việc kiểm tra trọn công trình hơn. ILP chứng nhận tối ưu ở cả 90 instance. Lệnh chạy: `python -m extensions.real_study --config configs/tv5_density_study.json --workers 6`, cần `LKH_BIN`; mã nguồn ở commit 11adb00, chạy ngày 23/12/2026.
+
+Bảng 9. Trung vị [Q1; Q3] trên 30 seed ứng viên, mật độ 0,2 ứng viên/m².
+
+| Mesh | Phương pháp | Độ dài tour (m) | Số viewpoint | Coverage toàn mesh (%) | Thời gian (s) |
+| :---- | :---- | ----: | ----: | ----: | ----: |
+| solarPlant | greedy2p | 388,9 [371,9; 407,1] | 39,0 [37,0; 40,8] | 94,6 [93,9; 95,3] | 0,01 [0,01; 0,01] |
+| solarPlant | ilp2opt | 371,2 [354,3; 389,0] | 35,5 [35,0; 36,8] | 94,6 [94,2; 95,3] | 0,24 [0,19; 0,45] |
+| solarPlant | ilp_lkh | 358,4 [345,4; 371,4] | 35,5 [35,0; 36,8] | 94,6 [94,2; 95,3] | 0,32 [0,23; 0,53] |
+| solarPlant | dagreedy | 359,5 [349,7; 369,2] | 39,0 [38,0; 40,8] | 94,6 [93,9; 95,0] | 0,01 [0,01; 0,02] |
+| solarPlant | ilp_restart | 358,4 [345,4; 371,4] | 35,5 [35,0; 36,8] | 94,6 [94,2; 95,3] | 4,29 [3,54; 4,81] |
+| solarPlant | aco | 316,8 [309,1; 335,6] | 39,0 [38,0; 40,0] | 94,2 [93,9; 95,0] | 11,28 [10,89; 12,01] |
+| solarPlant | aco_nophero | 354,4 [345,5; 366,1] | 41,0 [40,0; 42,8] | 94,2 [93,9; 95,0] | 12,98 [11,48; 14,66] |
+| BigBen | greedy2p | 706,4 [676,0; 716,1] | 80,0 [77,2; 81,0] | 94,7 [94,6; 94,9] | 0,03 [0,03; 0,04] |
+| BigBen | ilp2opt | 653,0 [634,5; 665,1] | 73,0 [72,0; 74,0] | 94,6 [94,4; 94,8] | 2,07 [1,50; 2,66] |
+| BigBen | ilp_lkh | 618,9 [606,5; 628,2] | 73,0 [72,0; 74,0] | 94,6 [94,4; 94,8] | 2,30 [1,73; 2,69] |
+| BigBen | dagreedy | 655,9 [636,6; 671,7] | 80,5 [79,0; 82,0] | 94,7 [94,5; 94,9] | 0,04 [0,03; 0,04] |
+| BigBen | ilp_restart | 633,2 [620,9; 642,3] | 73,0 [72,0; 74,0] | 94,6 [94,4; 94,8] | 9,74 [9,13; 10,80] |
+| BigBen | aco | 601,9 [589,8; 620,2] | 80,0 [78,2; 82,0] | 94,6 [94,5; 94,8] | 25,74 [25,11; 27,43] |
+| BigBen | aco_nophero | 693,0 [687,0; 697,3] | 90,5 [88,0; 92,8] | 94,6 [94,4; 94,8] | 29,88 [28,69; 35,24] |
+| mbs_3k | greedy2p | 1142,0 [1118,7; 1170,7] | 150,0 [148,2; 154,0] | 89,5 [89,3; 89,9] | 0,13 [0,13; 0,15] |
+| mbs_3k | ilp2opt | 1080,3 [1066,0; 1096,7] | 139,0 [137,0; 141,8] | 89,6 [89,3; 90,0] | 3,55 [3,15; 4,79] |
+| mbs_3k | ilp_lkh | 1039,7 [1020,9; 1047,7] | 139,0 [137,0; 141,8] | 89,6 [89,3; 90,0] | 4,22 [3,72; 5,37] |
+| mbs_3k | dagreedy | 1097,1 [1087,3; 1122,7] | 152,5 [151,0; 155,8] | 89,6 [89,3; 90,0] | 0,13 [0,12; 0,14] |
+| mbs_3k | ilp_restart | 1062,4 [1049,5; 1075,4] | 139,0 [137,0; 141,8] | 89,6 [89,3; 90,0] | 18,53 [17,39; 19,61] |
+| mbs_3k | aco | 1056,1 [1039,2; 1070,2] | 159,5 [156,0; 163,0] | 89,5 [89,3; 89,9] | 49,89 [47,39; 55,06] |
+| mbs_3k | aco_nophero | 1147,9 [1137,3; 1162,5] | 176,5 [172,0; 178,8] | 89,5 [89,3; 89,9] | 59,04 [55,65; 63,37] |
+
+Bảng 10. Kiểm định độ dài tour ở mật độ 0,2, n = 30 cặp mỗi dòng, Wilcoxon signed-rank với hiệu chỉnh Holm trên 27 phép so sánh.
+
+| Mesh | So sánh (a so với b) | Trung vị a − b (m) | Chênh lệch tương đối (%) | Thắng/thua | Effect size | p (Holm) |
+| :---- | :---- | ----: | ----: | ----: | ----: | ----: |
+| solarPlant | dagreedy so với greedy2p | −29,08 | −7,4 [−10,4; −4,5] | 29/1 | −0,98 | 2,42 · 10⁻⁷ |
+| solarPlant | dagreedy so với ilp2opt | −13,05 | −3,7 [−5,7; −0,7] | 23/7 | −0,74 | 0,001 |
+| solarPlant | dagreedy so với ilp_lkh | 3,01 | 0,8 [−1,7; 1,7] | 10/20 | 0,22 | 0,594 |
+| solarPlant | aco so với ilp2opt | −52,30 | −14,2 [−15,1; −11,5] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| solarPlant | aco so với ilp_lkh | −38,18 | −10,5 [−12,0; −9,5] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| solarPlant | aco so với ilp_restart | −38,18 | −10,5 [−12,0; −9,5] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| solarPlant | aco so với dagreedy | −38,52 | −10,7 [−12,5; −9,2] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| solarPlant | aco so với aco_nophero | −35,84 | −10,0 [−11,4; −9,2] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| solarPlant | aco_nophero so với ilp_restart | −1,59 | −0,4 [−1,8; 0,9] | 16/14 | −0,27 | 0,594 |
+| BigBen | dagreedy so với greedy2p | −44,63 | −6,3 [−9,3; −4,4] | 28/2 | −0,97 | 5,12 · 10⁻⁷ |
+| BigBen | dagreedy so với ilp2opt | 5,11 | 0,8 [−1,7; 3,8] | 14/16 | 0,23 | 0,594 |
+| BigBen | dagreedy so với ilp_lkh | 36,53 | 6,0 [3,1; 9,4] | 1/29 | 1,00 | 5,59 · 10⁻⁸ |
+| BigBen | aco so với ilp2opt | −41,73 | −6,4 [−8,6; −4,7] | 29/1 | −1,00 | 5,59 · 10⁻⁸ |
+| BigBen | aco so với ilp_lkh | −13,13 | −2,1 [−3,2; 0,3] | 20/10 | −0,70 | 0,003 |
+| BigBen | aco so với ilp_restart | −25,16 | −4,0 [−5,3; −2,1] | 28/2 | −0,97 | 4,25 · 10⁻⁷ |
+| BigBen | aco so với dagreedy | −49,41 | −7,5 [−10,1; −4,5] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| BigBen | aco so với aco_nophero | −86,82 | −12,3 [−14,0; −10,7] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| BigBen | aco_nophero so với ilp_restart | 59,59 | 9,6 [8,6; 11,2] | 0/30 | 1,00 | 5,03 · 10⁻⁸ |
+| mbs_3k | dagreedy so với greedy2p | −38,38 | −3,4 [−4,9; −2,2] | 28/2 | −0,94 | 1,64 · 10⁻⁶ |
+| mbs_3k | dagreedy so với ilp2opt | 15,47 | 1,4 [−0,1; 3,6] | 9/21 | 0,66 | 0,005 |
+| mbs_3k | dagreedy so với ilp_lkh | 64,70 | 6,3 [4,7; 7,2] | 0/30 | 1,00 | 5,03 · 10⁻⁸ |
+| mbs_3k | aco so với ilp2opt | −30,93 | −2,8 [−3,7; −0,9] | 24/6 | −0,87 | 3,41 · 10⁻⁵ |
+| mbs_3k | aco so với ilp_lkh | 18,07 | 1,8 [0,8; 3,0] | 4/26 | 0,84 | 8,49 · 10⁻⁵ |
+| mbs_3k | aco so với ilp_restart | −4,37 | −0,4 [−1,7; 0,4] | 19/11 | −0,38 | 0,293 |
+| mbs_3k | aco so với dagreedy | −47,17 | −4,3 [−5,5; −2,9] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| mbs_3k | aco so với aco_nophero | −90,68 | −8,0 [−8,7; −7,2] | 30/0 | −1,00 | 5,03 · 10⁻⁸ |
+| mbs_3k | aco_nophero so với ilp_restart | 84,95 | 8,1 [7,3; 9,3] | 0/30 | 1,00 | 5,03 · 10⁻⁸ |
+
+![Phân bố độ dài tour ở mật độ 0,2](figures/tv5/density_compare_box.png)
+Hình 5. Phân bố độ dài tour trên 30 seed ứng viên, mật độ 0,2 ứng viên/m².
+
+Kết quả phụ thuộc vào mesh:
+
+* solarPlant: ACO ngắn hơn ilp_lkh ở 30/30 instance, trung vị 10,5%.
+* BigBen: ACO ngắn hơn ilp_lkh ở 20/30 instance, trung vị 2,1% (p = 0,003). Lợi thế nhỏ và không ổn định.
+* mbs_3k: ACO dài hơn ilp_lkh ở 26/30 instance, trung vị 1,8% (p = 8,49 · 10⁻⁵), và không khác biệt rõ với ilp_restart (p = 0,293).
+
+ACO cũng dùng nhiều viewpoint hơn cover nhỏ nhất: trung vị hiệu ghép cặp là 3 trên solarPlant, 7 trên BigBen và 20 trên mbs_3k. Thời gian trung vị của ACO gấp khoảng 36, 11 và 12 lần ilp_lkh trên ba mesh này. Pheromone vẫn có ích: aco ngắn hơn aco_nophero ở cả 90 instance. Một cách giải thích là 1.000 lần đánh giá không đủ khi số ứng viên tăng từ 150 lên 1.758, nhưng nghiên cứu này không kiểm tra giả thuyết đó.
+
+Vì vậy nhóm không kết luận rằng ACO luôn tốt hơn pipeline hai pha. Trong các cấu hình đã thử, ACO có lợi rõ trên solarPlant, có lợi nhỏ trên BigBen, và thua ILP + LKH trên mbs_3k khi số ứng viên lớn.
+
 ### Hạn chế
 
-* Pipeline hai pha ở đây dùng 2-opt nhiều lần khởi tạo, không dùng LKH. Ngoài ra, ILP trả về một cover nhỏ nhất bất kỳ, không phải cover nhỏ nhất có tour ngắn nhất. Trên các instance nhỏ, ilp_restart vì vậy có gap lớn hơn exact2p dù cùng số viewpoint, và một phần lợi thế của ACO có thể đến từ việc chọn cover này chứ không phải từ việc dùng thêm viewpoint. [TODO: so với ILP + LKH trên cùng instance, cần LKH_BIN.]
+* ILP trả về một cover nhỏ nhất bất kỳ, không phải cover nhỏ nhất có tour ngắn nhất. Trên các instance nhỏ, ilp_restart và ilp_lkh vì vậy có gap lớn hơn exact2p dù cùng số viewpoint, và một phần lợi thế của ACO có thể đến từ việc chọn cover này chứ không phải từ việc dùng thêm viewpoint.
+* Tham số của ACO được chọn với 150 ứng viên trên hoa_hakanaia và giữ nguyên ở mật độ 0,2, cùng ngân sách 1.000 lần đánh giá. Kết quả trên mbs_3k vì vậy không cho biết ACO sẽ ra sao nếu được chỉnh lại hoặc chạy lâu hơn.
 * Chỉ có ba mesh báo cáo và một mesh chỉnh tham số. Kết luận không suy rộng sang công trình khác.
 * aco_nophero dùng lại β và ρ đã chọn cho ACO, không được chỉnh riêng, nên phép so sánh này có thể thiên vị ACO.
 * Mục tiêu chỉ có độ dài bay. Nếu mỗi lần chụp tốn thời gian đáng kể, việc ACO dùng thêm viewpoint sẽ làm giảm lợi ích.
-* 150 ứng viên không đủ để thấy toàn bộ BigBen và mbs_3k, nên các tour ở đây chỉ phủ một phần công trình.
+* 150 ứng viên không đủ để thấy toàn bộ BigBen và mbs_3k, nên các tour ở nghiên cứu chính chỉ phủ một phần công trình. Mật độ 0,2 khắc phục phần lớn điều này.
 
 ## Related work
 
@@ -403,7 +492,7 @@ Englot và Hover (2013) lập kế hoạch phủ ba chiều cho robot kiểm tra
 
 Các kết quả về xấp xỉ đã nêu ở phần đầu (Arkin và Hassin, 1994; Dumitrescu và Mitchell, 2003; Safra và Schwartz, 2006). Bài toán gộp với τ = 100% có thể đưa về generalized TSP bằng cách nhân bản viewpoint cho từng tam giác mà nó thấy. Noon và Bean (1993) biến đổi generalized TSP thành TSP bất đối xứng, còn GLNS (Smith và Imeson, 2017) là một heuristic mạnh chuyên cho generalized TSP. Nhóm chưa chạy GLNS; đây là baseline đáng thêm nhất nếu mở rộng nghiên cứu.
 
-Bảng 9. So sánh cách kết hợp coverage và định tuyến của các hướng.
+Bảng 11. So sánh cách kết hợp coverage và định tuyến của các hướng.
 
 | Hướng | Cách kết hợp coverage và tour | Số viewpoint | Đảm bảo về độ dài tour |
 | :---- | :---- | :---- | :---- |
@@ -418,7 +507,7 @@ Bảng 9. So sánh cách kết hợp coverage và định tuyến của các hư
 
 Animation do `viz/animate.py` sinh ra. Mỗi khung hình đặt các lời giải cạnh nhau trong các hệ trục 3D cùng giới hạn. Tam giác chưa thấy có màu xám nhạt, đã phủ có màu xanh lá, và các tam giác thuộc ảnh vừa chụp có màu cam. Vòng tròn rỗng là viewpoint chưa ghé, vòng tròn đặc là viewpoint đã ghé, mũi tên đen là hướng camera, chấm đỏ là UAV và đường màu là quãng đã bay. Góc trên của mỗi khung ghi coverage theo tổng diện tích, số mét đã bay và số ảnh đã chụp. Mọi UAV bay cùng tốc độ, nên lời giải ngắn hơn kết thúc sớm hơn và đứng yên ở trạng thái cuối. Mặc định mỗi animation dài 12 giây ở 15 khung hình mỗi giây.
 
-Bảng 10. Các animation và lệnh sinh.
+Bảng 12. Các animation và lệnh sinh.
 
 | Animation | Nội dung | Lệnh | Kết quả |
 | :---- | :---- | :---- | :---- |
@@ -429,7 +518,7 @@ Bảng 10. Các animation và lệnh sinh.
 Animation mesh thật phát lại đúng các lời giải mà thực nghiệm ở phần trước đã lưu trong `plans_seed0.json`, nên cần chạy nghiên cứu trước. Đường bay vòng qua công trình được dựng lại bằng A* và string pulling (`viz/pipeline_demo.py`); vì ma trận D dùng Dijkstra, đường được vẽ có thể dài hơi khác giá trị trong D.
 
 ![Khung cuối của animation solarPlant](figures/tv5/solarPlant_joint.png)
-Hình 5. Khung hình cuối của animation trên solarPlant, seed ứng viên 0. Từ trái sang phải: ilp2opt, dagreedy, aco. Quãng bay ghi trên hình là độ dài đường dựng lại, có thể lệch nhẹ so với D.
+Hình 6. Khung hình cuối của animation trên solarPlant, seed ứng viên 0. Từ trái sang phải: ilp2opt, dagreedy, aco. Quãng bay ghi trên hình là độ dài đường dựng lại, có thể lệch nhẹ so với D.
 
 ### Lời thoại đề xuất cho video
 
