@@ -23,14 +23,17 @@ import os
 from importlib.metadata import version
 import time
 import tracemalloc
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
+from .flight import flight_metrics, overlap_fraction
 from .stats import pairwise_wilcoxon, summarize
 
-SUMMARY_METRICS = ("coverage", "coverage_of_coverable", "n_viewpoints", "tour_length", "time_total")
+SUMMARY_METRICS = ("coverage", "coverage_of_coverable", "overlap", "n_viewpoints", "tour_length", "n_turns",
+                   "turn_angle_deg", "flight_time_s", "time_total")
 TEST_METRICS = ("n_viewpoints", "tour_length")
 
 
@@ -168,12 +171,14 @@ def tour_length(D: np.ndarray, tour) -> float:
 
 
 def evaluate(instance: Instance, setcover_method: str, tsp_method: str, tau: float, stages: dict,
-             distance_options: dict | None = None, *, pipeline=None, budget=None, cache_dir=None) -> dict:
+             distance_options: dict | None = None, *, pipeline=None, budget=None, cache_dir=None,
+             flight: dict | None = None) -> dict:
     """Run one pipeline on a prepared instance.
 
-    Returns coverage, n_viewpoints, tour_length, time_per_phase, peak_mem (bytes, 0 when
-    memory tracing is off) and counters per phase. The set cover and the distance matrix
-    are computed once per instance and reused by pipelines that share them; their
+    Returns coverage, overlap, n_viewpoints, tour_length, time_per_phase, peak_mem (bytes, 0 when
+    memory tracing is off) and counters per phase. With ``flight`` limits and a real voxel grid it also
+    returns the turns and flight time of the flown path; measuring them is not counted in any phase.
+    The set cover and the distance matrix are computed once per instance and reused by pipelines that share them; their
     recorded time is that of the first computation.
     """
     tracing = tracemalloc.is_tracing()
@@ -230,8 +235,19 @@ def evaluate(instance: Instance, setcover_method: str, tsp_method: str, tau: flo
     if "seed" in tsp_opts:
         counters["tsp"]["seed"] = tsp_opts["seed"]
     peak = max(instance.peak_mem, tracemalloc.get_traced_memory()[1]) if tracing else 0
+    flown = {}
+    if flight and hasattr(instance.voxels, "expanded_to"):
+        from routing import leg_polylines
+
+        order = list(tour)[:len(D)]
+        points = instance.cands[selected]
+        legs = leg_polylines(points[:, :3], instance.voxels, D, order,
+                             smooth=(distance_options or {}).get("smooth", True))
+        flown = flight_metrics(legs, points[order, 3], **flight)
     return {
+        **flown,
         "coverage": coverage(instance.vis, instance.areas, selected),
+        "overlap": overlap_fraction(instance.vis, instance.areas, selected),
         "n_viewpoints": len(selected),
         "tour_length": tour_length(D, tour),
         "time_per_phase": times,
@@ -244,51 +260,71 @@ def _flatten(mesh: str, seed: int, pipeline: dict, tau: float, result: dict) -> 
     row = {
         "mesh": mesh, "seed": seed, "pipeline": pipeline["name"],
         "setcover": pipeline["setcover"], "tsp": pipeline["tsp"], "tau": tau,
-        "coverage": result["coverage"], "n_viewpoints": result["n_viewpoints"],
+        "coverage": result["coverage"], "overlap": result["overlap"], "n_viewpoints": result["n_viewpoints"],
         "tour_length": result["tour_length"],
         "time_total": sum(result["time_per_phase"].values()),
         "peak_mem_mb": result["peak_mem"] / 2**20,
     }
+    row.update({k: result[k] for k in ("flown_length", "n_turns", "turn_angle_deg", "flight_time_s")
+                if k in result})
     row.update({f"time_{phase}": t for phase, t in result["time_per_phase"].items()})
     for phase, counted in result["counters"].items():
         row.update({f"cnt_{phase}_{k}": v for k, v in counted.items() if isinstance(v, (int, float))})
     return row
 
 
-def run_grid(cfg: dict, stages: dict | None = None, log=print) -> list[dict]:
-    """Every pipeline on every (mesh, seed). Seeds are fixed by the config."""
-    stages = stages or default_stages()
-    seeds = list(range(cfg["seeds"])) if isinstance(cfg["seeds"], int) else list(cfg["seeds"])
+def _run_instance(job) -> tuple[list[dict], list[str]]:
+    """Every pipeline on one (mesh, seed). Returns the rows and the log lines."""
+    mesh_cfg, seed, cfg, stages = job
     tau = cfg["tau"]
-    measure_memory = bool(cfg.get("measure_memory", False))
-    rows = []
-    if measure_memory:
+    rows, messages = [], []
+    if cfg.get("measure_memory", False):
         tracemalloc.start()
     try:
-        for mesh_cfg in cfg["meshes"]:
-            for seed in seeds:
-                instance = prepare_instance(mesh_cfg, seed, cfg, stages)
-                coverable = coverage(instance.vis, instance.areas, range(len(instance.cands)))
-                for pipeline in cfg["pipelines"]:
-                    try:
-                        result = evaluate(instance, pipeline["setcover"], pipeline["tsp"], tau, stages,
-                                          cfg.get("distance"), pipeline=pipeline, budget=cfg.get("budget_seconds"),
-                                          cache_dir=_run_cache_dir(cfg))
-                        row = _flatten(mesh_cfg["name"], seed, pipeline, tau, result)
-                        fraction = row["coverage"] / coverable if coverable else 0.
-                        row.update(coverable_fraction=coverable, coverage_of_coverable=fraction,
-                                   target_met=fraction + 1e-9 >= tau, status="ok")
-                        if not row["target_met"]:
-                            log(f"{row['pipeline']} missed coverage target on {row['mesh']} seed {seed}")
-                    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as exc:
-                        row = dict(mesh=mesh_cfg["name"], seed=seed, pipeline=pipeline["name"],
-                                   status="failed", error=str(exc))
-                        log(f"{row['pipeline']} failed: {exc}")
-                    rows.append(row)
-                log(f"{mesh_cfg['name']} seed {seed}: {len(cfg['pipelines'])} pipelines done")
+        instance = prepare_instance(mesh_cfg, seed, cfg, stages)
+        coverable = coverage(instance.vis, instance.areas, range(len(instance.cands)))
+        for pipeline in cfg["pipelines"]:
+            try:
+                result = evaluate(instance, pipeline["setcover"], pipeline["tsp"], tau, stages,
+                                  cfg.get("distance"), pipeline=pipeline, budget=cfg.get("budget_seconds"),
+                                  cache_dir=_run_cache_dir(cfg), flight=cfg.get("flight"))
+                row = _flatten(mesh_cfg["name"], seed, pipeline, tau, result)
+                fraction = row["coverage"] / coverable if coverable else 0.
+                row.update(coverable_fraction=coverable, coverage_of_coverable=fraction,
+                           target_met=fraction + 1e-9 >= tau, status="ok")
+                if not row["target_met"]:
+                    messages.append(f"{row['pipeline']} missed coverage target on {row['mesh']} seed {seed}")
+            except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as exc:
+                row = dict(mesh=mesh_cfg["name"], seed=seed, pipeline=pipeline["name"],
+                           status="failed", error=str(exc))
+                messages.append(f"{row['pipeline']} failed: {exc}")
+            rows.append(row)
     finally:
-        if measure_memory:
+        if cfg.get("measure_memory", False):
             tracemalloc.stop()
+    messages.append(f"{mesh_cfg['name']} seed {seed}: {len(cfg['pipelines'])} pipelines done")
+    return rows, messages
+
+
+def run_grid(cfg: dict, stages: dict | None = None, log=print, workers: int = 1) -> list[dict]:
+    """Every pipeline on every (mesh, seed). Seeds are fixed by the config.
+
+    ``workers`` processes take one (mesh, seed) each. The rows and their order do not depend on it; only the
+    measured times do, because processes share the machine.
+    """
+    stages = stages or default_stages()
+    seeds = list(range(cfg["seeds"])) if isinstance(cfg["seeds"], int) else list(cfg["seeds"])
+    jobs = [(mesh_cfg, seed, cfg, stages) for mesh_cfg in cfg["meshes"] for seed in seeds]
+    rows = []
+    pool = ProcessPoolExecutor(max_workers=workers) if workers > 1 else None
+    try:
+        for done, messages in (pool.map if pool else map)(_run_instance, jobs):
+            rows.extend(done)
+            for message in messages:
+                log(message)
+    finally:
+        if pool:
+            pool.shutdown()
     return rows
 
 
@@ -310,9 +346,9 @@ def summarize_rows(rows: list[dict]) -> list[dict]:
             group = [r for r in mesh_rows if r["pipeline"] == pipeline and r["seed"] in common
                      and r.get("target_met", True) and r.get("status", "ok") == "ok"]
             for metric in SUMMARY_METRICS:
-                if group:
-                    out.append({"mesh": mesh, "pipeline": pipeline, "metric": metric,
-                                **summarize([r[metric] for r in group])})
+                values = [r[metric] for r in group if metric in r]
+                if values:
+                    out.append({"mesh": mesh, "pipeline": pipeline, "metric": metric, **summarize(values)})
     return out
 
 
@@ -397,14 +433,14 @@ def write_csv(path: Path, rows: list[dict], *, fieldnames=None) -> None:
         writer.writerows(rows)
 
 
-def run_config(config_path: str, stages_spec: str | None = None) -> Path:
+def run_config(config_path: str, stages_spec: str | None = None, workers: int = 1) -> Path:
     """Run a YAML config and write runs.csv, summary.csv, tests.csv and env.json."""
     import yaml
 
     cfg = yaml.safe_load(Path(config_path).read_text())
     out = Path(cfg.get("out", "results/run"))
-    env = environment_info()
-    rows = run_grid(cfg, load_stages(stages_spec))
+    env = {**environment_info(), "workers": workers}
+    rows = run_grid(cfg, load_stages(stages_spec), workers=workers)
     env.update(peak_rss())
     write_csv(out / "runs.csv", rows)
     write_csv(out / "summary.csv", summarize_rows(rows))
