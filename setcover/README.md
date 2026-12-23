@@ -64,6 +64,10 @@ ILP and LP each have their own time_limit. real_manifest.json records config and
 source hashes for reproducibility.
 See report/03-setcover-notes.md for the assumptions and observed gaps.
 
+`python -m setcover.prune_study` runs on the same pipeline instances at tau 0.95 and 1. It measures prune
+against the ILP optimum, area against count weights, and how much of the skipped surface lies in the lowest
+10% of the mesh height. It writes results/tv2/prune.csv and prune_summary.csv.
+
 - coverage_global = covered area / total area. coverable_fraction = observable area / total area.
 - covered_fraction_of_coverable = covered area / observable area. This is the solver's target.
 - global_target_feasible checks whether all candidates together can reach tau globally.

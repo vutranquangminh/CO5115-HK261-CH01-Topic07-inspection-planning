@@ -34,8 +34,10 @@ DEFAULT = dict(CONFIG["defaults"])
 
 
 def write_csv(rows, path):
+    """Rows may have different keys (each greedy variant has its own counters): use their union."""
+    fields = list(dict.fromkeys(key for row in rows for key in row))
     with open(path, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        w = csv.DictWriter(f, fieldnames=fields, restval="")
         w.writeheader()
         w.writerows(rows)
 
