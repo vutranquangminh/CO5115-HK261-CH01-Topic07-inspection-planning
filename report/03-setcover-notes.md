@@ -216,7 +216,7 @@ Hình: results/figures/tv2\_gap\_box.png (boxplot gap theo nhóm).
 
 Nhận xét:
 
-* Greedy kém ILP có ý nghĩa thống kê ở cả bốn nhóm, nhưng mức kém nhỏ: trung vị 4 đến 10%, tỷ số lớn nhất 1,22. So với cận lý thuyết H(Δ) ≈ 4,0 (Δ ≈ 30), greedy tốt hơn cận rất nhiều; cận k ≤ H(Δ) · z\_LP của Chvátal cũng được thỏa với tỷ số k / z\_LP lớn nhất 1,25.
+* Greedy kém ILP có ý nghĩa thống kê ở cả bốn nhóm, nhưng mức kém nhỏ: trung vị 4 đến 10%, tỷ số lớn nhất 1,22. Các tỷ số này là của greedy chọn theo diện tích, nên không so được với H(Δ), vì Định lý 1 chỉ đúng khi chọn theo số tam giác và τ \= 100%. Khi chạy đúng điều kiện đó trên cùng dữ liệu, k / OPT và k / z\_LP lớn nhất đều là 1,23, thấp hơn nhiều so với H(Δ) ≈ 4,0 (Δ ≈ 30).
 * Prune giảm \|S\| ở khoảng 2/3 số seed khi τ \= 100% (gap 10,3% xuống 7,0% trên L) và có ý nghĩa sau Holm; ở τ \= 95% tác dụng nhỏ và không có ý nghĩa ở mức 0,05. Giải thích: khi τ \= 100%, những vòng cuối greedy phải chọn viewpoint chỉ để phủ vài tam giác lẻ, và các viewpoint này thường phủ lại phần của viewpoint chọn sớm; khi τ \< 100%, greedy dừng trước khi tới phần đuôi đó.
 * Ở τ \= 100%, LP nguyên ở 15/30 và 18/30 seed, và ILP giải xong trong khoảng 0,01 s. Instance visibility trên mesh nhỏ này dễ cho ILP, nên ở cỡ không quá 500 tam giác có thể dùng ILP thay greedy cho pha 1\.
 * Chọn theo số tam giác thay vì diện tích ở τ \= 100%: trung vị 30,5 so với 31 (L) và 43 so với 43 (U); Wilcoxon chưa hiệu chỉnh p \= 0,58 và 0,11, không có khác biệt có ý nghĩa. Diện tích tam giác trên mesh này chỉ chênh tối đa 2,7 lần nên kết luận cần kiểm tra lại trên mesh thật.
@@ -235,7 +235,7 @@ Bảng 3\. Greedy so với ILP khi instance lớn dần (trung vị 3 seed).
 | 8.000 | 2.000 | 297 | 241 | 206 | 205,1 | 24 | 46 | 30 (hết giờ) | 0,011 |
 | 32.000 | 8.000 | 1.168 | 2.533 | 19 | không xong trong 60 s | — | — | 30 (hết giờ) | 0,067 |
 
-Nhận xét: trên họ instance này greedy kém xa hơn (gap 34 đến 41% so với tối ưu, so với 4 đến 10% trên mesh L và U), vì các đĩa chồng lấn đều nhau tạo nhiều lựa chọn gần ngang nhau ở mỗi vòng. ILP chứng minh được tối ưu tới n \= 1.000; từ n \= 2.000 chỉ cho nghiệm tốt hơn greedy kèm cận dưới; tới n \= 32.000, sau 30 s nghiệm ILP còn tệ hơn greedy hai lần và LP không giải xong trong 60 s. Kết luận cho pipeline: dùng ILP khi mesh nhỏ, greedy \+ prune khi mesh lớn, và khi đó chỉ báo được gap so với cận LP hoặc cận dưới của ILP.
+Nhận xét: trên họ instance này greedy kém xa hơn (gap 34 đến 41% so với tối ưu, so với 4 đến 10% trên mesh L và U), vì các đĩa chồng lấn đều nhau tạo nhiều lựa chọn gần ngang nhau ở mỗi vòng. ILP chứng minh được tối ưu tới n \= 1.000; từ n \= 2.000 chỉ cho nghiệm tốt hơn greedy kèm cận dưới; tới n \= 32.000, sau 30 s nghiệm ILP còn tệ hơn greedy hai lần và LP không giải xong trong 60 s. Kết luận: số tam giác không đủ để đoán ILP có giải xong hay không. Họ này hết giờ từ n \= 2.000, còn mbs\_3k của pipeline có 2.499 tam giác mà ILP vẫn chứng minh tối ưu ở cả 30 seed. Nên thử ILP trước trong ngân sách thời gian; khi hết giờ thì dùng greedy \+ prune và chỉ báo được gap so với cận LP hoặc cận dưới của ILP.
 
 ### **Ablation τ, θ, \|V\|**
 
@@ -323,7 +323,7 @@ Profiling (cProfile, lazy greedy, n \= 128.000): vòng lặp Python của greedy
 ## **Tóm tắt các đảm bảo**
 
 * Greedy, lazy greedy và cách tăng dần trả về cùng một tập S, luôn khả thi, dừng sau k ≤ min(m, \|F\_cov\|) vòng.
-* τ \= 100%, chọn theo số tam giác: k ≤ H(Δ) · OPT ≤ H(n) · OPT ≤ (ln n \+ 1\) · OPT, và k ≤ H(Δ) · z\_LP. Về bậc không thể làm tốt hơn trong thời gian đa thức trừ khi P \= NP.
+* τ \= 100%, chọn theo số tam giác: k ≤ H(Δ) · OPT ≤ H(n) · OPT ≤ (ln n \+ 1\) · OPT, và k ≤ H(Δ) · z\_LP. Với set cover tổng quát, không thuật toán đa thức nào có bậc tốt hơn trừ khi P \= NP.
 * τ \< 100% hoặc chọn theo diện tích: cận theo Slavík (1997) và Wolsey (1982), trích dẫn.
 * Prune giữ tính khả thi và không làm \|S\| tăng.
 * ILP với HiGHS cho lời giải tối ưu đã chứng minh khi trạng thái là "optimal"; LP cho cận dưới, gap so với LP là cận trên của gap thật.
@@ -411,9 +411,25 @@ Chạy ngày 22/12/2026 trên nhánh #18 đã merge main (gồm #15), môi trư�
 | mbs_3k | 30/30, 30/30 | 0.9424 [0.9394, 0.9465] | 0.8953 [0.8928, 0.8995] | 150.000 [148.250, 154.000] | 139.000 [137.000, 141.750] | 137.190 [134.584, 139.506] | 8.992 [7.273, 10.277] | 2 / 0 |
 
 Cả 120 trường hợp có chứng nhận tối ưu ILP và LP trong giới hạn thời gian của pipeline, nên mọi gap đều so với tối ưu đã chứng minh.
-Trung vị gap của lazy so với tối ưu là 8 đến 9%, nhỏ hơn nhiều so với cận H(n). τ áp dụng trên phần thấy được:
+Trung vị gap của lazy so với tối ưu là 8 đến 9%. Gap này không so được với H(n), vì cận đó chỉ đúng cho τ = 100% và chọn theo số tam giác. τ áp dụng trên phần thấy được:
 trên mbs_3k chỉ 94,2% diện tích thấy được từ tập ứng viên, nên mục tiêu 95% toàn mesh chỉ khả thi ở 2/30 seed
 và không seed nào đạt. Đây là giới hạn của hình học và tập ứng viên, không phải lỗi solver.
+
+Tác dụng của prune trên cùng các instance: `python -m setcover.prune_study`, trung vị 30 seed, chạy tuần tự.
+Mọi lần giải ILP trong bảng đều có chứng nhận tối ưu. p là Wilcoxon chính xác, hiệu chỉnh Holm trên 8 dòng.
+
+| Mesh | τ | k greedy | k greedy + prune | k ILP | Gap greedy (%) | Gap sau prune (%) | Số seed prune giúp | p |
+|---|---|---|---|---|---|---|---|---|
+| hoa_hakanaia | 0.95 | 14 | 14 | 13 | 8.3 | 7.7 | 4/30 | 0.125 |
+| hoa_hakanaia | 1.0 | 21 | 20 | 18 | 16.7 | 11.1 | 16/30 | 1.2e-4 |
+| solarPlant | 0.95 | 39 | 38 | 35.5 | 8.8 | 8.2 | 10/30 | 0.006 |
+| solarPlant | 1.0 | 48.5 | 48 | 44 | 11.8 | 9.4 | 17/30 | 7.6e-5 |
+| BigBen | 0.95 | 80 | 79 | 73 | 8.5 | 8.2 | 7/30 | 0.031 |
+| BigBen | 1.0 | 105 | 104 | 94 | 12.5 | 10.7 | 23/30 | <1e-5 |
+| mbs_3k | 0.95 | 150 | 150 | 139 | 9.0 | 7.8 | 20/30 | <1e-4 |
+| mbs_3k | 1.0 | 272 | 261.5 | 246 | 11.1 | 6.3 | 30/30 | <1e-7 |
+
+Biên thời gian của ILP trên mbs_3k mỏng: khi bốn tiến trình cùng chia CPU, 7/30 seed ở τ = 0,95 hết hạn 10 s.
 
 Không suy rộng sang các cảnh khác. Greedy không giới hạn thời gian; ILP và LP
 mỗi phương pháp có giới hạn riêng. Không kết luận về tốc độ từ các số này.
