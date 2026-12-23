@@ -1,6 +1,6 @@
 """Flight animation of the real two-phase pipeline on one benchmark mesh (video demo).
 
-Usage: python -m viz.pipeline_demo --config configs/pipeline_demo.yaml --mesh big_ben [--seed 0] [--out DIR]
+Usage: python -m viz.pipeline_demo --config configs/pipeline.yaml --mesh BigBen [--seed 0] [--out DIR]
 
 Runs geometry -> setcover -> routing -> tsp through the same stages and config as `python -m experiments`, then
 animates every pipeline of the config (at most 4, lkh skipped) flying its collision-free route.
@@ -57,7 +57,7 @@ def build_plans(cfg, mesh_name, seed, stages=None):
             covers[p["setcover"]] = (sel, stages["distance_matrix"](inst.cands[sel, :3], inst.voxels,
                                                                     **cfg.get("distance", {})))
         sel, D = covers[p["setcover"]]
-        tour = stages["solve_tour"](D, p["tsp"], start=0)
+        tour = stages["solve_tour"](D, p["tsp"], start=0, **p.get("tsp_options", {}))
         plans.append({"name": p["name"], "order": [sel[t] for t in tour], "length": tour_length(D, tour),
                       "coverage": coverage(inst.vis, inst.areas, sel)})
     return inst, plans
@@ -65,8 +65,8 @@ def build_plans(cfg, mesh_name, seed, stages=None):
 
 def main() -> None:
     ap = argparse.ArgumentParser(prog="python -m viz.pipeline_demo")
-    ap.add_argument("--config", default="configs/pipeline_demo.yaml")
-    ap.add_argument("--mesh", default="big_ben")
+    ap.add_argument("--config", default="configs/pipeline.yaml")
+    ap.add_argument("--mesh", default="BigBen")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default="results/pipeline_demo/viz")
     ap.add_argument("--fps", type=int, default=15)

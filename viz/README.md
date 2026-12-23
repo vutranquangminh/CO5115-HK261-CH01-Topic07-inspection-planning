@@ -34,6 +34,6 @@ no external scripts), so it opens instantly and works offline. Without a config 
 The box scene is synthetic. Two commands draw plans on the benchmark meshes with the real modules:
 
 ```bash
-make demo-viz DEMO_MESH=big_ben                            # two-phase pipelines -> results/pipeline_demo/viz
+make demo-viz DEMO_MESH=BigBen                             # two-phase pipelines -> results/pipeline_demo/viz
 python -m extensions.real_study --animate solarPlant       # joint methods, after the study -> results/tv5_real
 ```
