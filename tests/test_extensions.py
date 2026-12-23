@@ -257,10 +257,13 @@ def test_greedy_corner_large_lam_with_B_start_beats_two_phase():
     assert sorted(plan) == [2, 3, 4]
 
 
-def test_greedy_corner_large_lam_no_start_is_feasible():
+@pytest.mark.parametrize("lam", [0.0, 1.0, 16.0, 1e6])
+def test_greedy_corner_without_start_stays_at_two_phase_length(lam):
+    # Known limitation, stated in the report: only a start near the corner reaches the joint optimum of 0.4 m.
     c = corner_instance()
-    plan = distance_aware_greedy(c.Vis, c.areas, c.tau, c.D, lam=1000.0)
-    assert meets(c.Vis, c.areas, 1.0, plan)
+    assert tour_length(c.D, distance_aware_greedy(c.Vis, c.areas, c.tau, c.D, lam=lam)) == pytest.approx(20.0)
+    near = distance_aware_greedy(c.Vis, c.areas, c.tau, c.D, lam=16.0, start=2)
+    assert tour_length(c.D, near) == pytest.approx(0.4)
 
 
 def test_greedy_partial_tau_stops_early():

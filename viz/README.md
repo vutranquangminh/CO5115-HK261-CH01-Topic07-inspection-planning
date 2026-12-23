@@ -29,7 +29,11 @@ interactive 3D view (play, scrub, speed, rotate with synced cameras, live covera
 shows the study figures, the GIFs and `summary.md`. The page is self-contained (data inlined, canvas 2D drawing,
 no external scripts), so it opens instantly and works offline. Without a config file, `lam = 1.0` and the `aco_joint` defaults are used.
 
-## Stand-in note
+## Real meshes
 
-The box scene is a synthetic stand-in until `geometry/` and `routing/` are merged; then build `Vis` with
-`visibility_matrix` and `D` over all candidates with `distance_matrix(cands[:, :3], voxels)`.
+The box scene is synthetic. Two commands draw plans on the benchmark meshes with the real modules:
+
+```bash
+make demo-viz DEMO_MESH=BigBen                             # two-phase pipelines -> results/pipeline_demo/viz
+python -m extensions.real_study --animate solarPlant       # joint methods, after the study -> results/tv5_real
+```

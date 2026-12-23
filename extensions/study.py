@@ -9,8 +9,8 @@ Question per experiment (see summary.md for the answers):
 - E4 how stable is ACO over seeds, and does it beat the deterministic methods per instance
 - E5 how do time, memory and counters scale with |V|; how does the exact DP scale with n
 
-All instances are the synthetic convex box (stand-in for geometry/ + routing/): results show the method, not the
-final numbers. Every method gets the same budget per experiment (ACO: n_ants x n_iter evaluations).
+All instances are the synthetic convex box of synthetic.py: results show that the methods work. The report numbers
+come from extensions/real_study.py, which runs on the real modules and the benchmark meshes. Every method gets the same budget per experiment (ACO: n_ants x n_iter evaluations).
 """
 from __future__ import annotations
 
@@ -41,14 +41,14 @@ from scipy import stats  # noqa: E402
 from extensions import (aco_joint, box_scene, coverage, distance_aware_greedy, exact_small,  # noqa: E402
                         tour_length)
 
-LABEL = "synthetic convex box (stand-in for geometry/ + routing/)"
+LABEL = "synthetic convex box"
 METHODS = ["greedy2p", "dagreedy", "aco", "aco_nophero"]
 PAIRS = [("dagreedy", "greedy2p"), ("aco", "greedy2p"), ("aco_nophero", "greedy2p"), ("aco", "dagreedy"),
          ("aco_nophero", "dagreedy"), ("aco", "aco_nophero")]
 
 
 # ---------------------------------------------------------------- statistics
-# ponytail: experiments/stats.py (TV4) has summarize / holm / wilcoxon; use those once it is merged.
+# ponytail: duplicates experiments/stats.py (summarize, holm, wilcoxon); real_study.py uses the shared ones.
 def summarize(x) -> dict:
     """median, q1, q3, iqr, mean, 95% t-CI half width, min, max, n of a sample."""
     x = np.asarray(x, float)

@@ -71,3 +71,30 @@ def test_write_site_inlines_scene_data(corner, tmp_path):
     data = json.loads(html.split("const DATA = ", 1)[1].split(";\n", 1)[0])
     assert data["scenes"][0]["plans"][0]["order"] == [0, 1]
     assert data["summary"] == "# s </script>"
+
+
+def test_pipeline_demo_legs_match_real_pipeline():
+    """Real stages on the smallest benchmark mesh: each flight leg joins its two viewpoints, stays out of blocked
+    voxels, and the flown loop matches the tour length of D (the grid differs slightly, so 2% tolerance)."""
+    from viz.pipeline_demo import build_plans, flight_leg
+
+    cfg = {"tau": 0.9, "candidates": {"n": 40, "mode": "normal"}, "voxels": {"res": 1.0, "inflate": 1.0},
+           "camera": {"fov_h_deg": 90.0, "fov_v_deg": 60.0, "d_min": 1.5, "d_max": 18.0, "theta_deg": 60.0},
+           "distance": {"method": "astar", "smooth": True},
+           "meshes": [{"name": "hoa", "path": "data/meshes/hoa_hakanaia.stl"}],
+           "pipelines": [{"name": "greedy+2opt", "setcover": "greedy", "tsp": "2opt"},
+                         {"name": "greedy+lkh", "setcover": "greedy", "tsp": "lkh"}]}
+    inst, plans = build_plans(cfg, "hoa", seed=0)
+    assert [p["name"] for p in plans] == ["greedy+2opt"]  # lkh is skipped
+    leg = flight_leg(inst.cands, inst.voxels)
+    grid = inst.voxels.expanded_to(inst.cands[:, :3])
+    order = plans[0]["order"]
+    flown = 0.0
+    for a, b in zip(order, order[1:] + order[:1]):
+        seg = leg(a, b)
+        assert np.allclose(seg[0], inst.cands[a, :3]) and np.allclose(seg[-1], inst.cands[b, :3])
+        inner = grid.world_to_index(seg[2:-2]) if len(seg) > 4 else np.zeros((0, 3), dtype=int)
+        assert not grid.blocked[inner[:, 0], inner[:, 1], inner[:, 2]].any()
+        flown += float(np.linalg.norm(np.diff(seg, axis=0), axis=1).sum())
+    assert flown == pytest.approx(plans[0]["length"], rel=0.02)
+    assert plans[0]["coverage"] > 0
