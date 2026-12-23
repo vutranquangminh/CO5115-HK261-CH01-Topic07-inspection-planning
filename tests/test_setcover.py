@@ -314,3 +314,28 @@ def test_pipeline_mode_passes_config_and_keeps_outputs_separate(tmp_path, monkey
         row = next(csv.DictReader(f))
     assert row["n_certified"] == row["n_lp_certified"] == "30"
     assert row["complete_ilp_pairs"] == "True"
+
+
+def test_write_csv_accepts_rows_with_different_counters(tmp_path):
+    import csv
+
+    from setcover.study import write_csv
+
+    write_csv([{"method": "naive", "a": 1}, {"method": "lazy", "b": 2}], tmp_path / "x.csv")
+    with (tmp_path / "x.csv").open() as f:
+        assert list(csv.DictReader(f)) == [{"method": "naive", "a": "1", "b": ""},
+                                           {"method": "lazy", "a": "", "b": "2"}]
+
+
+def test_prune_study_on_the_hand_example():
+    from setcover.prune_study import exact_sign_flip_p, holm, measure
+
+    vis = np.zeros((6, 3), dtype=bool)
+    for v, faces in enumerate([[0, 1, 2, 3], [0, 1, 4], [2, 3, 5]]):
+        vis[faces, v] = True
+    row = measure(sp.csr_matrix(vis), np.ones(6), np.linspace(0, 1, 6), 1.0, 10)
+    assert (row["k_greedy"], row["k_prune"], row["k_ilp"]) == (3, 2, 2)
+    assert row["gap_pct"] == pytest.approx(50) and row["gap_prune_pct"] == pytest.approx(0)
+    assert row["skipped_share"] == row["unseen_share"] == 0
+    assert exact_sign_flip_p(4) == 0.125 and exact_sign_flip_p(0) == 1.0
+    assert holm([0.01, 0.04, 0.03]) == pytest.approx([0.03, 0.06, 0.06])
