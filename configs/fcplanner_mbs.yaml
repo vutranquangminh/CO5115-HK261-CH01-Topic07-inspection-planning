@@ -1,0 +1,23 @@
+# Comparison with Table I of FC-Planner (Feng et al., ICRA 2024, arXiv:2309.13882), Marina Bay Sands scene.
+# Taken from the paper and its launch/mbs.launch: camera 75 x 55 deg, range 11 m, UAV radius 0.3 m, speed 2 m/s,
+# yaw rate 1 rad/s. The launch file sets no incidence limit, so theta is 89 deg. Not the same as the paper:
+# the mesh is decimated to 2,499 faces, the voxels are 2 m, coverage is area-weighted on the mesh (the paper does
+# not define its metric), and there is no 1 m minimum range in the paper. tau 0.97 of the coverable area gives a
+# total coverage near the paper's 94.0 %.
+out: results/fcplanner_mbs
+cache_dir: data/cache
+seeds: 30
+tau: 0.97
+alpha: 0.05
+budget_seconds: 60
+measure_memory: false
+candidates: {density: 0.2, n: 150, mode: normal}
+camera: {fov_h_deg: 75, fov_v_deg: 55, d_min: 1, d_max: 11, theta_deg: 89}
+voxels: {res: 2.0, inflate: 0.3, ground: auto, conservative: false}
+distance: {method: astar, smooth: true}
+flight: {speed_mps: 2.0, yaw_rate_rps: 1.0, turn_deg: 45}
+meshes:
+  - {name: mbs_3k, path: data/meshes/mbs_3k.stl}
+pipelines:
+  - {name: greedy+lkh, setcover: greedy, tsp: lkh, tsp_options: &lkh {runs: 1, max_trials: 100}}
+  - {name: ilp+lkh, setcover: ilp, tsp: lkh, tsp_options: *lkh}

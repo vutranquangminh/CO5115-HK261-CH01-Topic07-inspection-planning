@@ -3,15 +3,18 @@ cache_dir: data/cache
 seeds: 30
 tau: 0.95
 alpha: 0.05
-budget_seconds: 10
+budget_seconds: 60 # per stage; the slowest ILP call took 5 s here and 34 s in fcplanner_mbs.yaml
+density_budget_seconds: 10 # budget of the density choice below (geometry.study density)
 measure_memory: false
 # density 0.2 per m2 (n is the minimum) is a heuristic tuned on seeds 100-109: no density makes every mesh plateau, so it
-# is the largest one at which the ILP proved optimality within budget_seconds on all 10 of them on all 4 meshes. It does
+# is the largest one at which the ILP proved optimality within density_budget_seconds on all 10 of them on all 4 meshes. It does
 # not promise a proof on the reporting seeds (python -m geometry.study density).
 candidates: {density: 0.2, n: 150, mode: normal}
 camera: {fov_h_deg: 90, fov_v_deg: 60, d_min: 1, d_max: 12, theta_deg: 60}
 voxels: {res: 2.0, inflate: 0.4, ground: auto, conservative: false} # effective margin: 0.4 + sqrt(3)*2/2 = 2.13 m
 distance: {method: astar, smooth: true}
+# turns and flight time of the flown path; speed and yaw rate are the simulation limits of FC-Planner (arXiv:2309.13882)
+flight: {speed_mps: 2.0, yaw_rate_rps: 1.0, turn_deg: 45}
 meshes:
   - {name: hoa_hakanaia, path: data/meshes/hoa_hakanaia.stl}
   - {name: BigBen, path: data/meshes/BigBen.stl}

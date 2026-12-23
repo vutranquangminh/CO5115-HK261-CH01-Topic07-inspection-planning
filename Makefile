@@ -71,3 +71,69 @@ clean-tv5:
 .PHONY: pipeline
 pipeline:
 	$(PY) -m experiments --config configs/pipeline.yaml
+
+# Reproduce every result of the report (README.md, "Reproduce the results").
+WORKERS ?= 6
+PIPELINE_WORKERS ?= 1
+LKH_DIR := .local/LKH3
+LKH_COMMIT := 5bd63680970445d4a595ca2c966ac593b0b32ad1
+LKH_BIN ?= $(wildcard $(CURDIR)/$(LKH_DIR)/LKH)
+export LKH_BIN
+
+.PHONY: lkh need-lkh repro-geometry repro-setcover repro-tsp repro-routing repro-joint repro-pipeline repro-bircher collect reproduce
+
+# The LKH-3 mirror credited in tsp/README.md, built without the fork's custom code; line 337 is a typo fix.
+lkh:
+	test -d $(LKH_DIR) || git clone https://github.com/c4v4/LKH3.git $(LKH_DIR)
+	git -C $(LKH_DIR) checkout -q $(LKH_COMMIT)
+	sed -i.bak '337s/petalP +=/P +=/' $(LKH_DIR)/SRC/Penalty_CVRPTW.c
+	$(MAKE) -C $(LKH_DIR) CUSTOM=
+
+need-lkh:
+	@test -x "$(LKH_BIN)" || { echo "LKH-3 not found: run 'make lkh' or set LKH_BIN"; exit 1; }
+
+repro-geometry:
+	$(PY) -m geometry.study density --config configs/pipeline.yaml --out results/tv1 --seeds 10
+	$(PY) -m geometry.study validate --config configs/pipeline.yaml --out results/tv1
+	$(PY) -m geometry.study inside --config configs/pipeline.yaml --out results/tv1
+	$(PY) -m geometry.study all --config configs/geometry_study.json --out results/tv1
+	$(PY) -m geometry.report_tables results/tv1
+
+repro-setcover:
+	$(PY) -m setcover.study all --config configs/setcover_study.json
+	$(PY) -m setcover.study_report --out results/tv2
+	$(PY) -m setcover.real_study
+	$(PY) -m setcover.real_study --pipeline-config configs/pipeline.yaml
+	$(PY) -m setcover.prune_study
+
+repro-tsp: need-lkh
+	$(PY) -m tsp.study
+	$(PY) -m tsp.routing_study --workers $(WORKERS)
+	$(PY) -m tsp.setcover_study --workers $(WORKERS)
+	$(PY) -m bircher.routing_check
+
+repro-routing:
+	$(PY) -m experiments.scaling --out results/scaling --k 3 --seed 0
+	$(PY) -m experiments.routing_study --out results/routing_study
+	mkdir -p results/routing_study
+	$(PY) -m experiments.voxel_ablation hoa_hakanaia --seeds 5 > results/routing_study/voxel_ablation.txt
+
+repro-joint: need-lkh
+	$(PY) -m extensions.study --config configs/tv5_study.json
+	$(PY) -m extensions.real_study --config configs/tv5_real_study.json --workers $(WORKERS)
+	$(PY) -m extensions.real_study --config configs/tv5_density_study.json --workers $(WORKERS)
+	$(PY) -m viz --out results/tv5/viz --config results/tv5/chosen.json
+
+repro-pipeline: need-lkh
+	$(PY) -m experiments --config configs/pipeline.yaml --workers $(PIPELINE_WORKERS)
+	$(PY) -m experiments --config configs/fcplanner_mbs.yaml --workers $(PIPELINE_WORKERS)
+
+# Hours: each seed is about an hour of one core. Finished seeds are kept in results/tv3/bigben and skipped on a rerun.
+repro-bircher: need-lkh
+	$(PY) -m bircher.bigben --workers $(WORKERS)
+	$(PY) -m experiments.collect
+
+collect:
+	$(PY) -m experiments.collect
+
+reproduce: test repro-geometry repro-setcover repro-tsp repro-routing repro-joint repro-pipeline collect repro-bircher
