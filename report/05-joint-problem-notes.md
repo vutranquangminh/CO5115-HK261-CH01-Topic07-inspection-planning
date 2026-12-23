@@ -482,11 +482,11 @@ Feng và cộng sự (2024) lập đường bay phủ cho công trình 3D phức
 
 ### Lấy mẫu lại viewpoint
 
-Bircher và cộng sự (2016) luân phiên hai bước: tìm một tập viewpoint mới vẫn phủ toàn bộ nhưng có chi phí đường đi thấp hơn, và tính lại đường nối chúng. Khoảng cách vì vậy ảnh hưởng tới vị trí viewpoint qua từng vòng lặp. Theo phần TV3, mỗi tam giác được gán một viewpoint, nên số ảnh cố định theo mesh; các phương pháp ở đây ngược lại được chọn cả số lượng viewpoint. Phần này chỉ đối chiếu với tóm tắt của bài báo; chi tiết bước lấy mẫu lại nằm ở phần TV3 [CẦN KIỂM TRA: đối chiếu với toàn văn].
+Bircher và cộng sự (2016) luân phiên hai bước: tìm một tập viewpoint mới vẫn phủ toàn bộ nhưng có chi phí đường đi thấp hơn, và tính lại đường nối chúng. Khoảng cách vì vậy ảnh hưởng tới vị trí viewpoint qua từng vòng lặp. Theo phần TV3, mỗi tam giác được gán một viewpoint, nên số ảnh cố định theo mesh; các phương pháp ở đây ngược lại được chọn cả số lượng viewpoint. Đoạn này dựa trên tóm tắt của bài báo và mô tả ở phần TV3, chưa đối chiếu với toàn văn; chi tiết bước lấy mẫu lại nằm ở phần TV3.
 
 ### Lập kế hoạch dựa trên lấy mẫu
 
-Englot và Hover (2013) lập kế hoạch phủ ba chiều cho robot kiểm tra dưới nước [CẦN KIỂM TRA: mới xác minh thông tin xuất bản, chưa đọc toàn văn].
+Englot và Hover (2013) lập kế hoạch phủ ba chiều cho robot kiểm tra thân tàu dưới nước. Theo tóm tắt, bài báo đề xuất một phương pháp dựa trên lấy mẫu, gồm thuật toán lập kế hoạch, thuật toán làm trơn đường đi và phân tích tính đầy đủ theo xác suất. Nhóm chưa đọc toàn văn nên không so sánh chi tiết với bài này.
 
 ### TSPN và generalized TSP
 
@@ -529,7 +529,7 @@ Hình 6. Khung hình cuối của animation trên solarPlant, seed ứng viên 0
 ## Tài liệu tham khảo của phần này
 
 * Arkin, E. M., & Hassin, R. (1994). Approximation algorithms for the geometric covering salesman problem. *Discrete Applied Mathematics*, 55(3), 197–218. doi:10.1016/0166-218X(94)90008-6
-* Bircher, A., Kamel, M., Alexis, K., Burri, M., Oettershagen, P., Omari, S., Mantel, T., & Siegwart, R. (2016). Three-dimensional coverage path planning via viewpoint resampling and tour optimization for aerial robots. *Autonomous Robots*, 40, 1059–1078. doi:10.1007/s10514-015-9517-1 [CẦN KIỂM TRA thứ tự tác giả từ người thứ tư]
+* Bircher, A., Kamel, M., Alexis, K., Burri, M., Oettershagen, P., Omari, S., Mantel, T., & Siegwart, R. (2016). Three-dimensional coverage path planning via viewpoint resampling and tour optimization for aerial robots. *Autonomous Robots*, 40, 1059–1078. doi:10.1007/s10514-015-9517-1
 * Chvátal, V. (1979). A greedy heuristic for the set-covering problem. *Mathematics of Operations Research*, 4(3), 233–235. doi:10.1287/moor.4.3.233
 * Current, J. R., & Schilling, D. A. (1989). The covering salesman problem. *Transportation Science*, 23(3), 208–213. doi:10.1287/trsc.23.3.208
 * Dinur, I., & Steurer, D. (2014). Analytical approach to parallel repetition. *STOC 2014*, 624–633. doi:10.1145/2591796.2591884
