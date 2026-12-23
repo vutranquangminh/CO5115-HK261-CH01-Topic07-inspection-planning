@@ -1,0 +1,26 @@
+# Demo of the full two-phase pipeline on the four benchmark meshes (real modules, no stubs):
+#   make all                      # tests, this grid, then a flight animation of one mesh
+#   make all SEEDS=30             # the 30-seed run (about 20 min)
+#   LKH_BIN=/path/to/LKH make all # also runs the greedy+lkh and ilp+lkh pipelines
+# `make demo-pipeline` overrides `seeds` and `out`, and appends the lkh pipelines when LKH_BIN is set,
+# so keep `pipelines` the last key of this file.
+# inflate >= res on purpose: with inflate < res, routing/voxels.py adds no cells (see the review).
+out: results/pipeline_demo
+seeds: 3
+tau: 0.95
+alpha: 0.05
+measure_memory: false
+candidates: {n: 150, mode: normal}
+camera: {fov_h_deg: 90.0, fov_v_deg: 60.0, d_min: 1.5, d_max: 18.0, theta_deg: 60.0}
+voxels: {res: 1.0, inflate: 1.0}
+distance: {method: astar, smooth: true}
+meshes:
+  - {name: hoa_hakanaia, path: data/meshes/hoa_hakanaia.stl}
+  - {name: solar_plant, path: data/meshes/solarPlant.stl}
+  - {name: big_ben, path: data/meshes/BigBen.stl}
+  - {name: mbs_1k, path: data/meshes/mbs_3k.stl, target_faces: 1000}
+pipelines:
+  - {name: greedy+nn, setcover: greedy, tsp: nn}
+  - {name: greedy+2opt, setcover: greedy, tsp: 2opt}
+  - {name: ilp+nn, setcover: ilp, tsp: nn}
+  - {name: ilp+2opt, setcover: ilp, tsp: 2opt}
