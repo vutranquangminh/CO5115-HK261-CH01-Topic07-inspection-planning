@@ -389,7 +389,7 @@ Ba chiến lược `normal`, `uniform`, `hybrid` chạy trên 4 mesh benchmark v
 
 * Bircher, A., Alexis, K., Burri, M., Oettershagen, P., Omari, S., Mantel, T., & Siegwart, R. (2015). Structural inspection path planning via iterative viewpoint resampling with application to aerial robotics. *IEEE ICRA 2015*, pp. 6423–6430.
 * Bircher, A. et al. (2016). Three-dimensional coverage path planning via viewpoint resampling and tour optimization for aerial robots. *Autonomous Robots*, 40(6), 1059–1078.
-* Feng, C., Li, H., Gao, F., Shen, S., & Zhou, B. (2024). FC-Planner: A skeleton-guided planning framework for fast aerial coverage of complex 3D scenes. *IEEE ICRA 2024* (arXiv:2309.13882).
+* Feng, C., Li, H., Zhang, M., Chen, X., Zhou, B., & Shen, S. (2024). FC-Planner: A skeleton-guided planning framework for fast aerial coverage of complex 3D scenes. *IEEE ICRA 2024* (arXiv:2309.13882).
 * Möller, T., & Trumbore, B. (1997). Fast, minimum storage ray-triangle intersection. *Journal of Graphics Tools*, 2(1), 21–28.
 * MacDonald, J. D., & Booth, K. S. (1990). Heuristics for ray tracing using space subdivision. *The Visual Computer*, 6(3), 153–166.
 * Garland, M., & Heckbert, P. S. (1997). Surface simplification using quadric error metrics. *ACM SIGGRAPH 1997*, pp. 209–216.

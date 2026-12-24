@@ -104,7 +104,7 @@ def test_tour_length_is_closed_and_validated():
 def test_evaluate_returns_the_agreed_fields():
     instance = prepare_instance(CFG["meshes"][0], 0, CFG, STAGES)
     result = evaluate(instance, "greedy", "nn", CFG["tau"], STAGES)
-    assert set(result) == {"coverage", "n_viewpoints", "tour_length", "time_per_phase", "peak_mem", "counters"}
+    assert set(result) == {"coverage", "overlap", "n_viewpoints", "tour_length", "time_per_phase", "peak_mem", "counters"}
     coverable = coverage(instance.vis, instance.areas, range(len(instance.cands)))
     assert 0 < coverable < CFG["tau"]  # the underside is unreachable from above ground
     assert CFG["tau"] <= result["coverage"] / coverable <= 1
@@ -125,7 +125,7 @@ def test_run_grid_is_reproducible_and_shares_the_distance_matrix():
 
     summary = summarize_rows(rows)
     assert {s["metric"] for s in summary} == {
-        "coverage", "coverage_of_coverable", "n_viewpoints", "tour_length", "time_total"
+        "coverage", "coverage_of_coverable", "overlap", "n_viewpoints", "tour_length", "time_total"
     }
     assert all(s["n"] == 6 for s in summary)
     tests = significance_rows(rows)
@@ -277,3 +277,23 @@ def test_density_sizes_candidates_from_the_surface_and_all_of_them_are_free(tmp_
     assert len(instance.cands) == expected                      # none filtered away afterwards
     assert instance.counters["candidates"]["rejected"] == 0
     assert instance.counters["candidates"]["rejected_infeasible"] > 0   # the sampler did the rejecting
+
+
+def test_parallel_workers_give_the_same_rows_as_a_serial_run():
+    timeless = lambda rows: [{k: v for k, v in r.items() if not k.startswith("time")} for r in rows]
+    serial = run_grid(CFG, STAGES, log=lambda _: None)
+    assert timeless(run_grid(CFG, STAGES, log=lambda _: None, workers=2)) == timeless(serial)
+
+
+def test_collect_copies_tables_only_and_drops_local_paths(tmp_path):
+    from experiments.collect import collect
+
+    study = tmp_path / "results" / "tv5"
+    (study / "viz").mkdir(parents=True)
+    (study / "profile.txt").write_text(f"{tmp_path}/extensions/aco.py:10\n")
+    (study / "fig.png").write_bytes(b"png")
+    (study / "viz" / "data.json").write_text("{}")
+    out = tmp_path / "report" / "data"
+    written = collect(tmp_path / "results", out, root=tmp_path)
+    assert written == [out / "tv5" / "profile.txt"]
+    assert written[0].read_text() == "extensions/aco.py:10\n"

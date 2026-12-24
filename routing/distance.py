@@ -20,6 +20,27 @@ def _polyline_length(pts: list) -> float:
     return float(np.linalg.norm(np.diff(a, axis=0), axis=1).sum())
 
 
+def _route(flat, local, nodes, i: int, j: int, path: list[int], smooth: bool, counters: dict) -> list:
+    """Polyline of one searched pair in the padded grid frame: point, cell centres, point."""
+    centres = []
+    for node in path:
+        x, y, z = flat.unflat(node)
+        centres.append((x + 1.5, y + 1.5, z + 1.5))
+    poly = [local[i], *centres, local[j]]
+    return string_pull(flat, poly, counters) if smooth else poly
+
+
+def _frame(points: np.ndarray, voxels: VoxelGrid, counters: dict):
+    """Grid, search graph and the padded-frame position and cell of every point."""
+    grid = voxels.expanded_to(points)
+    flat = grid.flat
+    anchors, cells, offsets = _anchors(points, grid, counters)
+    # Float coordinates in the padded frame used by FlatGrid (cell = floor).
+    local = [tuple(row) for row in ((anchors - grid.origin) / grid.res + 1.0).tolist()]
+    nodes = [flat.flat(int(c[0]), int(c[1]), int(c[2])) for c in cells]
+    return grid, flat, anchors, cells, offsets, local, nodes
+
+
 def _anchors(points: np.ndarray, grid: VoxelGrid, counters: dict):
     """Free position standing in for each point, and the detour it costs.
 
@@ -74,26 +95,17 @@ def distance_matrix(
     stats: dict = {"nodes_expanded": 0, "heap_pops": 0, "heap_pushes": 0, "los_checks": 0}
     pts = np.atleast_2d(np.asarray(points, dtype=float))[:, :3].copy()
     k = len(pts)
-    grid = voxels.expanded_to(pts) if k else voxels
-    flat, res = grid.flat, grid.res
     D = np.zeros((k, k))
 
     if k:
-        anchors, cells, offsets = _anchors(pts, grid, stats)
-        # Float coordinates in the padded frame used by FlatGrid (cell = floor).
-        local = [tuple(row) for row in ((anchors - grid.origin) / res + 1.0).tolist()]
-        nodes = [flat.flat(int(c[0]), int(c[1]), int(c[2])) for c in cells]
+        grid, flat, anchors, cells, offsets, local, nodes = _frame(pts, voxels, stats)
+        res = grid.res
         to_centre = np.linalg.norm(anchors - grid.index_to_world(cells), axis=1)
-
-    def centre(node: int) -> tuple[float, float, float]:
-        x, y, z = flat.unflat(node)
-        return (x + 1.5, y + 1.5, z + 1.5)
 
     def route_length(i: int, j: int, cost: float, path: list[int]) -> float:
         if not smooth:
             return to_centre[i] + cost * res + to_centre[j]
-        poly = [local[i], *(centre(n) for n in path), local[j]]
-        return _polyline_length(string_pull(flat, poly, stats)) * res
+        return _polyline_length(_route(flat, local, nodes, i, j, path, smooth, stats)) * res
 
     searched = direct = 0
     for i in range(k):
@@ -135,6 +147,46 @@ def distance_matrix(
         isolated = sorted(set(np.argwhere(np.isinf(D))[:, 0].tolist()))
         raise UnreachableError(f"no collision-free route for points {isolated}")
     return D
+
+
+def leg_polylines(points: np.ndarray, voxels: VoxelGrid, D: np.ndarray, tour, *, smooth: bool = True) -> list:
+    """The flown path of a closed tour: one (m, 3) world polyline per leg, of length ``D[a, b]``.
+
+    ``D`` must be ``distance_matrix(points, voxels, smooth=smooth)``. A leg is the direct route of its pair, or,
+    where the metric closure found a shorter chain through other points, that chain.
+    """
+    pts = np.atleast_2d(np.asarray(points, dtype=float))[:, :3]
+    D = np.asarray(D, dtype=float)
+    order = [int(v) for v in tour]
+    if len(order) > 1 and order[0] == order[-1]:
+        order = order[:-1]
+    grid, flat, anchors, _, _, local, nodes = _frame(pts, voxels, {})
+
+    def direct(i: int, j: int) -> np.ndarray | None:
+        a, b = min(i, j), max(i, j)  # string pulling depends on the direction; the matrix searched a -> b
+        if smooth and line_of_sight(flat, local[a], local[b], {}):
+            route = anchors[[a, b]]
+        else:
+            path = astar(flat, nodes[a], nodes[b])[1]
+            if path is None:
+                return None
+            route = (np.asarray(_route(flat, local, nodes, a, b, path, smooth, {})) - 1.0) * grid.res + grid.origin
+        route = np.concatenate([pts[a:a + 1], route, pts[b:b + 1]])  # the detour of a snapped point
+        route = route[np.r_[True, np.linalg.norm(np.diff(route, axis=0), axis=1) > 1e-9]]
+        return route if i == a else route[::-1]
+
+    def leg(i: int, j: int) -> np.ndarray:
+        route = direct(i, j)
+        tol = 1e-9 * (1.0 + D[i, j])
+        if route is not None and _polyline_length(route) <= D[i, j] + tol:
+            return route
+        via = [k for k in range(len(pts)) if D[i, k] < D[i, j] - tol and D[k, j] < D[i, j] - tol
+               and D[i, k] + D[k, j] <= D[i, j] + tol]
+        if not via:
+            raise ValueError("D does not match this voxel grid")
+        return np.concatenate([leg(i, via[0]), leg(via[0], j)[1:]])
+
+    return [leg(a, b) for a, b in zip(order, order[1:] + order[:1])]
 
 
 def cache_path(mesh_name: str, seed: int, cache_dir: str | Path = "data/cache") -> Path:

@@ -1,0 +1,120 @@
+{
+  "config": {
+    "meshes": [
+      "hoa_hakanaia",
+      "BigBen",
+      "solarPlant",
+      "mbs_3k"
+    ],
+    "seeds": 30,
+    "taus": [
+      0.95
+    ],
+    "time_limit": 60
+  },
+  "pipeline_config": {
+    "out": "results/pipeline",
+    "cache_dir": "data/cache",
+    "seeds": 30,
+    "tau": 0.95,
+    "alpha": 0.05,
+    "budget_seconds": 60,
+    "density_budget_seconds": 10,
+    "measure_memory": false,
+    "candidates": {
+      "density": 0.2,
+      "n": 150,
+      "mode": "normal"
+    },
+    "camera": {
+      "fov_h_deg": 90,
+      "fov_v_deg": 60,
+      "d_min": 1,
+      "d_max": 12,
+      "theta_deg": 60
+    },
+    "voxels": {
+      "res": 2.0,
+      "inflate": 0.4,
+      "ground": "auto",
+      "conservative": false
+    },
+    "distance": {
+      "method": "astar",
+      "smooth": true
+    },
+    "flight": {
+      "speed_mps": 2.0,
+      "yaw_rate_rps": 1.0,
+      "turn_deg": 45
+    },
+    "meshes": [
+      {
+        "name": "hoa_hakanaia",
+        "path": "data/meshes/hoa_hakanaia.stl"
+      },
+      {
+        "name": "BigBen",
+        "path": "data/meshes/BigBen.stl"
+      },
+      {
+        "name": "solarPlant",
+        "path": "data/meshes/solarPlant.stl"
+      },
+      {
+        "name": "mbs_3k",
+        "path": "data/meshes/mbs_3k.stl"
+      }
+    ],
+    "pipelines": [
+      {
+        "name": "greedy+2opt",
+        "setcover": "greedy",
+        "tsp": "2opt",
+        "tsp_options": {
+          "init": "nn",
+          "max_rounds": 10000
+        }
+      },
+      {
+        "name": "greedy+lkh",
+        "setcover": "greedy",
+        "tsp": "lkh",
+        "tsp_options": {
+          "runs": 1,
+          "max_trials": 100
+        }
+      },
+      {
+        "name": "ilp+2opt",
+        "setcover": "ilp",
+        "tsp": "2opt",
+        "tsp_options": {
+          "init": "nn",
+          "max_rounds": 10000
+        }
+      },
+      {
+        "name": "ilp+lkh",
+        "setcover": "ilp",
+        "tsp": "lkh",
+        "tsp_options": {
+          "runs": 1,
+          "max_trials": 100
+        }
+      }
+    ]
+  },
+  "source_sha256": {
+    "experiments/runner.py": "1a1df02af7e59ba8f6c0d086547cf6d3455bc1730a125ab35c6e0e35e08b417b",
+    "geometry/__init__.py": "2c78be52838094874fee54cfe4d6fcc0130be554f497c7de1996ca1544c43637",
+    "geometry/bvh.py": "3669a58b554ec54917845ef1f8d31e2f35f4532943745fa34ea97954f3a73b84",
+    "geometry/cache.py": "fbfae7592acaa4d81f0e78076f46c1d8bbb739509366f2adf8705854891ec65c",
+    "geometry/camera.py": "823dd75937d3e3d2336f9a2c0b0918d33c952c697c916b200a709203659bca5d",
+    "geometry/candidates.py": "c59365e2ab7c22cdd3ad076c99c387652c3b44ad0cc0c07155878aaa20caac8a",
+    "geometry/mesh.py": "cc47f4bc60a09b2bb071ae1ce09a9e8d9a15c36c2e8fc67a901fc2fb22c92ebb",
+    "geometry/report_tables.py": "c0677ec73954c2a8b822348c37c455a70e9214da83a60f4356cbbe90e05f903c",
+    "geometry/study.py": "c66d422e5836bcc1425f890aff857e07d6f56d69e506ee73697b414b5ee40ab4",
+    "geometry/visibility.py": "37069a842c15661c08c53de5120809fa6b42f1cc8ddd229cd45881a4001870a5"
+  }
+}

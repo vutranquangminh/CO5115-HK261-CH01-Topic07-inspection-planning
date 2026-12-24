@@ -40,8 +40,7 @@ python -m setcover.study_report --out results/tv2                    # tables an
 
 The L and U blocks and their visibility come from `setcover/standin_geometry.py`, a stand-in for `geometry/`
 (centroid-only visibility, brute-force occlusion). Those runs check the solvers; they become results once rerun on
-the `Vis` matrices of `geometry/`. `study_report` needs pandas, matplotlib and tabulate, which are not in
-`requirements.txt` yet.
+the `Vis` matrices of `geometry/`.
 
 ## Real mesh validation
 

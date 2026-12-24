@@ -1,0 +1,37 @@
+{
+  "config": {
+    "meshes": [
+      "BigBen",
+      "solarPlant",
+      "hoa_hakanaia",
+      "mbs_3k"
+    ],
+    "seeds": 30,
+    "candidates": 120,
+    "mode": "normal",
+    "camera": {
+      "fov_h_deg": 90,
+      "fov_v_deg": 60,
+      "d_min": 1,
+      "d_max": 18,
+      "theta_deg": 60
+    },
+    "taus": [
+      0.95,
+      1.0
+    ],
+    "time_limit": 10
+  },
+  "pipeline_config": null,
+  "source_sha256": {
+    "geometry/__init__.py": "2c78be52838094874fee54cfe4d6fcc0130be554f497c7de1996ca1544c43637",
+    "geometry/bvh.py": "3669a58b554ec54917845ef1f8d31e2f35f4532943745fa34ea97954f3a73b84",
+    "geometry/cache.py": "fbfae7592acaa4d81f0e78076f46c1d8bbb739509366f2adf8705854891ec65c",
+    "geometry/camera.py": "823dd75937d3e3d2336f9a2c0b0918d33c952c697c916b200a709203659bca5d",
+    "geometry/candidates.py": "c59365e2ab7c22cdd3ad076c99c387652c3b44ad0cc0c07155878aaa20caac8a",
+    "geometry/mesh.py": "cc47f4bc60a09b2bb071ae1ce09a9e8d9a15c36c2e8fc67a901fc2fb22c92ebb",
+    "geometry/report_tables.py": "c0677ec73954c2a8b822348c37c455a70e9214da83a60f4356cbbe90e05f903c",
+    "geometry/study.py": "c66d422e5836bcc1425f890aff857e07d6f56d69e506ee73697b414b5ee40ab4",
+    "geometry/visibility.py": "37069a842c15661c08c53de5120809fa6b42f1cc8ddd229cd45881a4001870a5"
+  }
+}

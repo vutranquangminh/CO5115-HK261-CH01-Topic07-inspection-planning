@@ -1,0 +1,11 @@
+data,method,runs,max_gap,at
+random,2opt,90,0.09723922278206376,n=15 seed=9
+random,christofides,90,0.19282725879601803,n=15 seed=24
+random,doubletree,90,0.3741198999482136,n=12 seed=26
+random,lkh,90,4.440892098500626e-16,n=12 seed=7
+random,nn,90,0.2403869913373231,n=10 seed=17
+tsplib,2opt,60,0.11880137894457699,berlin52 start=6 seed=6
+tsplib,christofides,60,0.1538053566693185,berlin52 start=10 seed=10
+tsplib,doubletree,60,0.45070422535211274,eil51 start=23 seed=23
+tsplib,lkh,60,0.0,eil51 start=0 seed=0
+tsplib,nn,60,0.3654203129143463,berlin52 start=20 seed=20

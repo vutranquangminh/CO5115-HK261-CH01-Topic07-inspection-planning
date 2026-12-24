@@ -1,0 +1,99 @@
+{
+  "commit": "a3b69691dddd5c9083dc5ffe912ef56006f2ed70",
+  "dirty": false,
+  "platform": "macOS-27.3-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "processor": "arm",
+  "python": "3.14.7",
+  "numpy": "2.5.5",
+  "scipy": "1.18.1",
+  "config": {
+    "out": "results/tv1",
+    "camera": {
+      "fov_h_deg": 90.0,
+      "fov_v_deg": 60.0,
+      "d_min": 1.0,
+      "d_max": 12.0,
+      "theta_deg": 60.0
+    },
+    "scaling": {
+      "repeats": 3,
+      "fixed_views": 200,
+      "face_targets": [
+        96,
+        192,
+        384,
+        768,
+        1536,
+        3072
+      ],
+      "fixed_faces_mesh_target": 2500,
+      "view_targets": [
+        100,
+        200,
+        400,
+        800,
+        1600,
+        3200
+      ]
+    },
+    "profiling": {
+      "mesh": "mbs",
+      "target_faces": 2500,
+      "n_views": 800
+    },
+    "ablation": {
+      "seeds": 30,
+      "modes": [
+        "normal",
+        "uniform",
+        "hybrid"
+      ],
+      "pipeline_config": "configs/pipeline.yaml"
+    },
+    "simplification": {
+      "seeds": 30,
+      "n_views": 400,
+      "meshes": [
+        {
+          "name": "big_ben",
+          "path": "data/meshes/BigBen.stl",
+          "levels": [
+            526,
+            400,
+            300,
+            200,
+            140,
+            90
+          ],
+          "camera": {
+            "fov_h_deg": 90.0,
+            "fov_v_deg": 60.0,
+            "d_min": 1.5,
+            "d_max": 18.0,
+            "theta_deg": 60.0
+          }
+        },
+        {
+          "name": "mbs",
+          "path": "data/meshes/mbs_3k.stl",
+          "levels": [
+            2499,
+            1600,
+            1000,
+            600,
+            350,
+            200
+          ],
+          "camera": {
+            "fov_h_deg": 90.0,
+            "fov_v_deg": 60.0,
+            "d_min": 1.5,
+            "d_max": 18.0,
+            "theta_deg": 60.0
+          }
+        }
+      ]
+    }
+  }
+}

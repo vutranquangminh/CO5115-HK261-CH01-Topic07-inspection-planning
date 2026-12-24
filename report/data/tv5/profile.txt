@@ -1,0 +1,45 @@
+Profile on |V| = 800 (n_cands 800), synthetic convex box
+
+=== dagreedy (top 12 by cumulative time) ===
+         3430 function calls (3421 primitive calls) in 0.002 seconds
+
+   Ordered by: cumulative time
+   List reduced from 119 to 12 due to restriction <12>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        1    0.000    0.000    0.002    0.002 extensions/study.py:413(<lambda>)
+        1    0.000    0.000    0.002    0.002 extensions/greedy.py:16(distance_aware_greedy)
+       10    0.000    0.000    0.001    0.000 extensions/greedy.py:60(take)
+       10    0.000    0.000    0.001    0.000 .venv/lib/python3.14/site-packages/scipy/sparse/_index.py:29(__getitem__)
+    24/23    0.000    0.000    0.001    0.000 .venv/lib/python3.14/site-packages/scipy/sparse/_compressed.py:30(__init__)
+       10    0.000    0.000    0.000    0.000 .venv/lib/python3.14/site-packages/scipy/sparse/_csr.py:283(_get_arrayXslice)
+       10    0.000    0.000    0.000    0.000 .venv/lib/python3.14/site-packages/scipy/sparse/_compressed.py:579(_major_index_fancy)
+       11    0.000    0.000    0.000    0.000 .venv/lib/python3.14/site-packages/scipy/sparse/_base.py:397(T)
+       11    0.000    0.000    0.000    0.000 .venv/lib/python3.14/site-packages/scipy/sparse/_csr.py:22(transpose)
+       33    0.000    0.000    0.000    0.000 .venv/lib/python3.14/site-packages/scipy/sparse/_base.py:1695(_get_index_dtype)
+       33    0.000    0.000    0.000    0.000 .venv/lib/python3.14/site-packages/scipy/sparse/_sputils.py:263(get_index_dtype)
+       24    0.000    0.000    0.000    0.000 .venv/lib/python3.14/site-packages/scipy/sparse/_compressed.py:166(check_format)
+
+
+
+=== aco (top 12 by cumulative time) ===
+         34220 function calls (34207 primitive calls) in 0.017 seconds
+
+   Ordered by: cumulative time
+   List reduced from 138 to 12 due to restriction <12>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        1    0.000    0.000    0.017    0.017 extensions/study.py:414(<lambda>)
+        1    0.000    0.000    0.017    0.017 extensions/aco.py:18(aco_joint)
+       10    0.003    0.000    0.013    0.001 extensions/aco.py:71(construct)
+      107    0.001    0.000    0.010    0.000 extensions/aco.py:78(move)
+      107    0.000    0.000    0.006    0.000 .venv/lib/python3.14/site-packages/scipy/sparse/_index.py:29(__getitem__)
+      107    0.000    0.000    0.004    0.000 .venv/lib/python3.14/site-packages/scipy/sparse/_csr.py:283(_get_arrayXslice)
+  218/217    0.001    0.000    0.004    0.000 .venv/lib/python3.14/site-packages/scipy/sparse/_compressed.py:30(__init__)
+      107    0.001    0.000    0.004    0.000 .venv/lib/python3.14/site-packages/scipy/sparse/_compressed.py:579(_major_index_fancy)
+      108    0.000    0.000    0.002    0.000 .venv/lib/python3.14/site-packages/scipy/sparse/_base.py:397(T)
+      108    0.000    0.000    0.002    0.000 .venv/lib/python3.14/site-packages/scipy/sparse/_csr.py:22(transpose)
+      324    0.000    0.000    0.002    0.000 .venv/lib/python3.14/site-packages/scipy/sparse/_base.py:1695(_get_index_dtype)
+      324    0.001    0.000    0.001    0.000 .venv/lib/python3.14/site-packages/scipy/sparse/_sputils.py:263(get_index_dtype)
+
+

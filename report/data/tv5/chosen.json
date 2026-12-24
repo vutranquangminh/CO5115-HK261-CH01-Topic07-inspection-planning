@@ -1,0 +1,11 @@
+{
+  "lam": 16.0,
+  "aco": {
+    "n_ants": 20,
+    "n_iter": 50,
+    "alpha": 1.0,
+    "beta": 4.0,
+    "rho": 0.1,
+    "local_search": true
+  }
+}

@@ -1,8 +1,10 @@
+# Python 3.10 or newer. requirements-lock.txt pins the versions behind the numbers in report/data.
 numpy
 scipy
 trimesh
-matplotlib
-pyyaml
-pytest
-networkx
 matplotlib>=3.9
+pandas
+pyyaml
+networkx
+pytest
+tabulate
